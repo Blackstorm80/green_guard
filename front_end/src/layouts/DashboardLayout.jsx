@@ -7,8 +7,25 @@ import { cn } from "../lib/utils";
 import Breadcrumbs from "../components/navigation/Breadcrumbs";
 import { api } from "../services/api";
 import { enregistrerTheme, EVENEMENT_THEME } from "../lib/theme";
+import { useHorloge } from "../lib/hooks";
+import { formaterDateLongue, formaterHeure, formaterIlYa } from "../lib/temps";
 
 const VILLE_PAR_DEFAUT = "Lyon";
+
+/** Heure courante, mise à jour chaque minute sans recharger (pas d'aria-live : le lecteur d'écran ne l'annonce pas en boucle). */
+function Horloge({ maintenant }) {
+  const date = formaterDateLongue(maintenant);
+  return (
+    <time
+      dateTime={maintenant.toISOString()}
+      title={date}
+      className="hidden sm:flex flex-col items-end leading-tight tabular-nums"
+    >
+      <span className="text-sm font-bold text-fg">{formaterHeure(maintenant)}</span>
+      <span className="text-xs text-fg-muted first-letter:uppercase">{date}</span>
+    </time>
+  );
+}
 
 /** Position du navigateur si l'utilisateur l'autorise, sinon null. */
 const positionNavigateur = () =>
@@ -28,6 +45,7 @@ export default function DashboardLayout() {
   const [meteoLieu, setMeteoLieu] = useState(VILLE_PAR_DEFAUT);
   const [notifications, setNotifications] = useState([]);
   const { loading } = useAuth();
+  const maintenant = useHorloge(60000);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,6 +114,7 @@ export default function DashboardLayout() {
           <div className="flex-1 md:hidden" />
 
           <div className="flex items-center gap-2 sm:gap-4">
+            <Horloge maintenant={maintenant} />
             <button
               type="button"
               onClick={basculerTheme}
@@ -172,7 +191,11 @@ export default function DashboardLayout() {
                           className="w-full text-left p-4 border-b border-line/50 hover:bg-surface-raised/50 transition-colors"
                         >
                           <p className={cn("text-sm", n.is_read ? "text-fg-muted" : "font-bold text-fg")}>{n.message}</p>
-                          <p className="text-xs text-fg-muted mt-1">{new Date(n.created_at).toLocaleString("fr-FR")}</p>
+                          <p className="text-xs text-fg-muted mt-1">
+                            <time dateTime={n.created_at} title={new Date(n.created_at).toLocaleString("fr-FR")}>
+                              {formaterIlYa(n.created_at, maintenant)}
+                            </time>
+                          </p>
                         </button>
                       </li>
                     ))}

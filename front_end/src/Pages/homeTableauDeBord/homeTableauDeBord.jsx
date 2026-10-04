@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Clock, Cpu, Droplets,
-  CalendarClock, ShieldAlert, Stethoscope, Sun, Target, Thermometer, Umbrella, Wind,
+  CalendarClock, RefreshCw, ShieldAlert, Stethoscope, Sun, Target, Thermometer, Umbrella, Wind,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { useRequete, useTitrePage } from "../../lib/hooks";
+import { useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
+import { formaterHeureSecondes, formaterIlYa } from "../../lib/temps";
 import { DECISIONS_PREVISION, peut, TON_STATUT } from "../../lib/referentiels";
 import { Badge } from "../../components/ui/Card";
 import { ModaleArrosage } from "../../components/interventions/ModaleArrosage";
 
 const INTERVALLE_RAFRAICHISSEMENT_MS = 30000;
+// Au-delà, les données affichées sont signalées comme anciennes (l'actualisation automatique a dû échouer)
+const DONNEES_ANCIENNES_MS = 2 * 60 * 1000;
 const STATUTS_EN_ALERTE = ["Critique", "A surveiller"];
 const ACTIONS = [
   { type: "arrosage", label: "Arroser", icon: Droplets, classe: "bg-blue-600 hover:bg-blue-700 text-on-accent" },
@@ -31,12 +34,52 @@ function aideDose(dose) {
   return `Dose recommandée pour remplir la réserve : ${formatNombre(dose.mm, 1)} mm, ${formatNombre(dose.litres)} L${minutes}. Modifiable.`;
 }
 
+/**
+ * Fraîcheur des données : « mises à jour il y a X » avance seul chaque seconde (horloge locale au composant,
+ * pour ne pas redessiner tout le tableau de bord) ; signalé comme ancien si l'actualisation automatique échoue.
+ */
+function IndicateurFraicheur({ derniereMaj, actualisation, onActualiser }) {
+  const maintenant = useHorloge(1000);
+  const anciennes = derniereMaj && maintenant - derniereMaj > DONNEES_ANCIENNES_MS;
+  return (
+    <div className="flex items-center gap-2 normal-case tracking-normal">
+      <span
+        className={`flex items-center gap-2 px-3 py-1 rounded border ${anciennes ? "bg-warning-soft border-warning text-warning" : "bg-surface-raised border-line-strong text-fg"}`}
+      >
+        {anciennes ? <AlertTriangle size={12} aria-hidden /> : <Clock size={12} aria-hidden />}
+        {derniereMaj ? (
+          <>
+            {anciennes ? "Données non actualisées depuis" : "Données mises à jour"}{" "}
+            <time dateTime={derniereMaj.toISOString()} title={`Dernière actualisation à ${formaterHeureSecondes(derniereMaj)}`}>
+              {anciennes ? formaterIlYa(derniereMaj, maintenant).replace("il y a ", "") : formaterIlYa(derniereMaj, maintenant)}
+            </time>
+          </>
+        ) : (
+          "Données pas encore chargées"
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={onActualiser}
+        disabled={actualisation}
+        aria-label={actualisation ? "Actualisation en cours" : "Actualiser les données du tableau de bord"}
+        title="Actualiser"
+        className="rounded p-1.5 text-fg-muted hover:bg-surface-raised hover:text-fg disabled:opacity-60"
+      >
+        <RefreshCw size={14} aria-hidden className={actualisation ? "animate-spin" : ""} />
+      </button>
+    </div>
+  );
+}
+
 export default function HomeTableauDeBord() {
   useTitrePage("Tableau de bord");
   const { user } = useAuth();
   const peutIntervenir = peut(user, "interventions");
   const [dashboard, setDashboard] = useState(null);
-  const [lastUpdate, setLastUpdate] = useState(null);
+  // Instant de la dernière actualisation RÉUSSIE (et non une heure figée en texte)
+  const [derniereMaj, setDerniereMaj] = useState(null);
+  const [actualisation, setActualisation] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -45,29 +88,40 @@ export default function HomeTableauDeBord() {
   const [arrosage, setArrosage] = useState(null);
 
   const charger = useCallback(async (signal) => {
+    setActualisation(true);
     try {
       const data = await api.getDashboardStats([], signal);
       setDashboard(data);
-      setLastUpdate(new Date().toLocaleTimeString("fr-FR"));
+      setDerniereMaj(new Date());
       setError(null);
     } catch (err) {
       if (err.name === "AbortError") return;
       setError("Impossible de récupérer les données du tableau de bord.");
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+        setActualisation(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     charger(controller.signal);
-    // Pas de rafraîchissement quand l'onglet est masqué
+    // Pas de rafraîchissement quand l'onglet est masqué, mais rattrapage immédiat à son retour
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") charger(controller.signal);
     }, INTERVALLE_RAFRAICHISSEMENT_MS);
+    const auRetour = () => {
+      if (document.visibilityState === "visible") charger(controller.signal);
+    };
+    document.addEventListener("visibilitychange", auRetour);
+    window.addEventListener("focus", auRetour);
     return () => {
       controller.abort();
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", auRetour);
+      window.removeEventListener("focus", auRetour);
     };
   }, [charger]);
 
@@ -152,9 +206,7 @@ export default function HomeTableauDeBord() {
             </span>
           )}
         </div>
-        <span className="flex items-center gap-2 text-fg bg-surface-raised px-3 py-1 rounded border border-line-strong">
-          <Clock size={12} /> {lastUpdate || "--:--:--"}
-        </span>
+        <IndicateurFraicheur derniereMaj={derniereMaj} actualisation={actualisation} onActualiser={() => charger()} />
       </div>
 
       {error && (

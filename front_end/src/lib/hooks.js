@@ -8,6 +8,41 @@ export function useTitrePage(titre) {
 }
 
 /**
+ * Instant courant, mis à jour automatiquement (sans recharger la page) au changement de seconde
+ * ou de minute selon `intervalleMs`. En pause quand l'onglet est masqué, rattrapé dès son retour.
+ */
+export function useHorloge(intervalleMs = 60000) {
+  const [maintenant, setMaintenant] = useState(() => new Date());
+
+  useEffect(() => {
+    let minuterie;
+    const planifier = () => {
+      // Aligné sur le prochain changement de seconde / minute, pour que l'affichage bascule au bon moment
+      const attente = intervalleMs - (Date.now() % intervalleMs) + 20;
+      minuterie = setTimeout(() => {
+        setMaintenant(new Date());
+        planifier();
+      }, attente);
+    };
+    const surVisibilite = () => {
+      clearTimeout(minuterie);
+      if (document.visibilityState === "visible") {
+        setMaintenant(new Date());
+        planifier();
+      }
+    };
+    planifier();
+    document.addEventListener("visibilitychange", surVisibilite);
+    return () => {
+      clearTimeout(minuterie);
+      document.removeEventListener("visibilitychange", surVisibilite);
+    };
+  }, [intervalleMs]);
+
+  return maintenant;
+}
+
+/**
  * Charge une ressource de l'API : état de chargement, erreur lisible, rechargement,
  * annulation automatique si le composant est démonté (AbortController).
  * `charger` reçoit le signal d'annulation et doit être stable (fonction de module ou useCallback).
