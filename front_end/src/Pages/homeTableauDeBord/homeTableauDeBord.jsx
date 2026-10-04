@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Activity, AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Clock, Cpu, Droplets,
   CalendarClock, RefreshCw, ShieldAlert, Stethoscope, Sun, Target, Thermometer, Umbrella, Wind,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
-import { formaterHeureSecondes, formaterIlYa } from "../../lib/temps";
+import { estAnnulation, useActualisationPeriodique, useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
+import { enDate, formaterDateHeureLongue, formaterDuree, formaterHeureLisible, formaterHeureSecondes, formaterIlYa } from "../../lib/temps";
 import { DECISIONS_PREVISION, peut, TON_STATUT } from "../../lib/referentiels";
-import { Badge } from "../../components/ui/Card";
+import { Alert, Badge } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { Horodatage } from "../../components/ui/Horodatage";
 import { ModaleArrosage } from "../../components/interventions/ModaleArrosage";
 
 const INTERVALLE_RAFRAICHISSEMENT_MS = 30000;
 // Au-delà, les données affichées sont signalées comme anciennes (l'actualisation automatique a dû échouer)
 const DONNEES_ANCIENNES_MS = 2 * 60 * 1000;
+// Le bilan est recalculé chaque heure par le worker : au-delà de deux cycles manqués, les mesures sont en retard
+const MESURES_EN_RETARD_MS = 2 * 60 * 60 * 1000;
 const STATUTS_EN_ALERTE = ["Critique", "A surveiller"];
 const ACTIONS = [
-  { type: "arrosage", label: "Arroser", icon: Droplets, classe: "bg-blue-600 hover:bg-blue-700 text-on-accent" },
-  { type: "ombrage", label: "Ombrager", icon: Umbrella, classe: "bg-orange-700 hover:bg-orange-800 text-on-accent" },
+  { type: "arrosage", label: "Arroser", icon: Droplets, classe: "bg-primary hover:bg-primary-hover text-on-accent" },
+  { type: "ombrage", label: "Ombrager", icon: Umbrella, classe: "bg-warning-soft hover:bg-surface-raised text-warning border border-warning" },
   { type: "diagnostic", label: "Diagnostic", icon: Stethoscope, classe: "bg-surface-strong hover:bg-line-strong text-fg" },
 ];
 
@@ -34,37 +38,73 @@ function aideDose(dose) {
   return `Dose recommandée pour remplir la réserve : ${formatNombre(dose.mm, 1)} mm, ${formatNombre(dose.litres)} L${minutes}. Modifiable.`;
 }
 
+/** Instant du dernier calcul des mesures (le plus récent des espaces), ou null s'il n'y en a aucun. */
+function dernierCalcul(capteurs) {
+  const instants = capteurs
+    .map((c) => (c.timestamp ? enDate(c.timestamp).getTime() : NaN))
+    .filter((t) => !Number.isNaN(t));
+  return instants.length ? new Date(Math.max(...instants)) : null;
+}
+
 /**
- * Fraîcheur des données : « mises à jour il y a X » avance seul chaque seconde (horloge locale au composant,
- * pour ne pas redessiner tout le tableau de bord) ; signalé comme ancien si l'actualisation automatique échoue.
+ * Fraîcheur des données, en deux informations distinctes :
+ * - l'affichage : « Données mises à jour il y a X », qui avance seul chaque seconde (horloge locale au
+ *   composant, pour ne pas redessiner tout le tableau de bord), signalé par un pictogramme et un texte
+ *   (pas seulement une couleur) quand il date de plus de 2 min ou que la dernière actualisation a échoué ;
+ * - les mesures : « Mesures calculées à 14 h 00 », heure du dernier calcul horaire du bilan.
+ * Aucune région live : le libellé change chaque seconde sans être annoncé (l'échec l'est, par l'alerte).
+ * Le bouton Actualiser n'est jamais désactivé : désactiver l'élément qui a le focus le renverrait sur
+ * <body> à chaque actualisation automatique. Son nom reste stable, l'état est porté par aria-busy et
+ * par le texte visible « Actualisation… » ; un clic pendant une actualisation en cours est sans effet.
  */
-function IndicateurFraicheur({ derniereMaj, actualisation, onActualiser }) {
+function IndicateurFraicheur({ derniereMaj, echec, actualisation, calcul, onActualiser }) {
   const maintenant = useHorloge(1000);
-  const anciennes = derniereMaj && maintenant - derniereMaj > DONNEES_ANCIENNES_MS;
+  const age = derniereMaj ? maintenant - derniereMaj : 0;
+  const anciennes = Boolean(derniereMaj) && (echec || age > DONNEES_ANCIENNES_MS);
+  const mesuresEnRetard = calcul && maintenant - calcul > MESURES_EN_RETARD_MS;
   return (
-    <div className="flex items-center gap-2 normal-case tracking-normal">
+    <div className="flex flex-wrap items-center gap-2 normal-case tracking-normal font-medium">
       <span
         className={`flex items-center gap-2 px-3 py-1 rounded border ${anciennes ? "bg-warning-soft border-warning text-warning" : "bg-surface-raised border-line-strong text-fg"}`}
       >
         {anciennes ? <AlertTriangle size={12} aria-hidden /> : <Clock size={12} aria-hidden />}
         {derniereMaj ? (
           <>
-            {anciennes ? "Données non actualisées depuis" : "Données mises à jour"}{" "}
-            <time dateTime={derniereMaj.toISOString()} title={`Dernière actualisation à ${formaterHeureSecondes(derniereMaj)}`}>
-              {anciennes ? formaterIlYa(derniereMaj, maintenant).replace("il y a ", "") : formaterIlYa(derniereMaj, maintenant)}
-            </time>
+            <span>
+              {anciennes ? "Données non actualisées depuis " : "Données mises à jour "}
+              <time dateTime={derniereMaj.toISOString()} title={`Dernière actualisation réussie à ${formaterHeureSecondes(derniereMaj)}`}>
+                {anciennes ? formaterDuree(age) : formaterIlYa(derniereMaj, maintenant, { secondes: true })}
+              </time>
+              {echec && " : nouvelle tentative…"}
+            </span>
+            {/* L'infobulle n'est atteignable ni au clavier ni au toucher : heure exacte aussi en texte accessible */}
+            <span className="sr-only">(dernière actualisation réussie le {formaterDateHeureLongue(derniereMaj)})</span>
           </>
         ) : (
-          "Données pas encore chargées"
+          <span>{echec ? "Données indisponibles : nouvelle tentative…" : "Données pas encore chargées"}</span>
         )}
       </span>
+      {calcul && (
+        <span className={`flex items-center gap-2 px-3 py-1 rounded border ${mesuresEnRetard ? "bg-warning-soft border-warning text-warning" : "border-line text-fg-soft"}`}>
+          {mesuresEnRetard ? <AlertTriangle size={12} aria-hidden /> : <CalendarClock size={12} aria-hidden />}
+          <span>
+            Mesures calculées{" "}
+            <Horodatage valeur={calcul} maintenant={maintenant} format="moment" />
+            {mesuresEnRetard && ` (en retard : calcul attendu chaque heure)`}
+          </span>
+        </span>
+      )}
+      {/* Place réservée (invisible hors chargement) : la barre ne saute pas toutes les 30 s */}
+      <span className={actualisation ? "text-fg-muted" : "invisible"} aria-hidden={!actualisation}>Actualisation…</span>
       <button
         type="button"
-        onClick={onActualiser}
-        disabled={actualisation}
-        aria-label={actualisation ? "Actualisation en cours" : "Actualiser les données du tableau de bord"}
+        onClick={() => {
+          if (!actualisation) onActualiser();
+        }}
+        aria-busy={actualisation}
+        aria-label="Actualiser les données du tableau de bord"
         title="Actualiser"
-        className="rounded p-1.5 text-fg-muted hover:bg-surface-raised hover:text-fg disabled:opacity-60"
+        className="rounded p-1.5 text-fg-muted hover:bg-surface-raised hover:text-fg"
       >
         <RefreshCw size={14} aria-hidden className={actualisation ? "animate-spin" : ""} />
       </button>
@@ -77,11 +117,13 @@ export default function HomeTableauDeBord() {
   const { user } = useAuth();
   const peutIntervenir = peut(user, "interventions");
   const [dashboard, setDashboard] = useState(null);
-  // Instant de la dernière actualisation RÉUSSIE (et non une heure figée en texte)
+  // Instant de la dernière actualisation RÉUSSIE (et non une heure figée en texte), conservé en cas d'échec
   const [derniereMaj, setDerniereMaj] = useState(null);
+  const [echec, setEchec] = useState(false);
   const [actualisation, setActualisation] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  // Horloge à la minute : heures des mesures par espace (« il y a 12 min »)
+  const maintenant = useHorloge(60000);
   const [feedback, setFeedback] = useState(null);
   const [ouverts, setOuverts] = useState({});
   const [actionEnCours, setActionEnCours] = useState(null);
@@ -93,37 +135,18 @@ export default function HomeTableauDeBord() {
       const data = await api.getDashboardStats([], signal);
       setDashboard(data);
       setDerniereMaj(new Date());
-      setError(null);
+      setEchec(false);
     } catch (err) {
-      if (err.name === "AbortError") return;
-      setError("Impossible de récupérer les données du tableau de bord.");
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-        setActualisation(false);
-      }
+      // Composant démonté : rien à mettre à jour. Une requête sans réponse (délai dépassé) est un échec.
+      if (estAnnulation(err, signal)) return;
+      setEchec(true);
     }
+    setLoading(false);
+    setActualisation(false);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    charger(controller.signal);
-    // Pas de rafraîchissement quand l'onglet est masqué, mais rattrapage immédiat à son retour
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") charger(controller.signal);
-    }, INTERVALLE_RAFRAICHISSEMENT_MS);
-    const auRetour = () => {
-      if (document.visibilityState === "visible") charger(controller.signal);
-    };
-    document.addEventListener("visibilitychange", auRetour);
-    window.addEventListener("focus", auRetour);
-    return () => {
-      controller.abort();
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", auRetour);
-      window.removeEventListener("focus", auRetour);
-    };
-  }, [charger]);
+  // Toutes les 30 s onglet visible, et immédiatement au retour sur l'onglet ou dans la fenêtre
+  const actualiser = useActualisationPeriodique(charger, INTERVALLE_RAFRAICHISSEMENT_MS);
 
   const declencherIntervention = async (site, action) => {
     if (action.type === "arrosage") {
@@ -159,7 +182,7 @@ export default function HomeTableauDeBord() {
     setArrosage(null);
     if (creee.arrosage_compte_mm !== null) {
       setFeedback({ ok: true, message: `Arrosage de ${site.nom} enregistré : ${formatNombre(creee.arrosage_compte_mm, 1)} mm comptés dans le bilan.` });
-      charger();
+      actualiser();
     } else {
       setFeedback({ ok: true, message: terminee
         ? `Arrosage de ${site.nom} enregistré sans volume : rien n'est compté dans le bilan.`
@@ -170,13 +193,36 @@ export default function HomeTableauDeBord() {
   if (loading && !dashboard) {
     return (
       <div role="status" className="flex flex-col items-center justify-center h-64 space-y-4">
-        <div className="w-10 h-10 border-2 border-success/20 border-t-green-500 rounded-full animate-spin" />
+        <div className="w-10 h-10 border-2 border-success/20 border-t-success rounded-full animate-spin" aria-hidden />
         <p className="text-sm text-success">Chargement du tableau de bord…</p>
       </div>
     );
   }
 
+  // Premier chargement en échec : aucune donnée, donc ni statut « Inconnu » ni « 0 espace » trompeurs
+  if (!dashboard) {
+    return (
+      <div className="space-y-6 text-fg-soft">
+        <h1 className="text-3xl font-bold tracking-tight text-fg">Tableau de bord</h1>
+        <Alert ton="danger" className="flex items-center gap-2 font-bold">
+          <AlertTriangle size={16} aria-hidden />
+          Impossible de récupérer les données du tableau de bord. Nouvelle tentative automatique toutes les 30 s.
+        </Alert>
+        {/* Jamais désactivé (le focus serait perdu) : un clic pendant une tentative en cours est sans effet */}
+        <Button variante="secondaire" aria-busy={actualisation}
+                onClick={() => {
+                  if (!actualisation) actualiser();
+                }}>
+          <RefreshCw size={16} aria-hidden className={actualisation ? "animate-spin" : ""} />
+          Réessayer maintenant
+        </Button>
+        {actualisation && <p className="text-sm text-fg-muted">Nouvelle tentative…</p>}
+      </div>
+    );
+  }
+
   const capteurs = dashboard?.capteurs ?? [];
+  const calcul = dernierCalcul(capteurs);
   const metrics = dashboard?.metrics;
   const sitesEnAlerte = capteurs.filter((c) => STATUTS_EN_ALERTE.includes(c.statut));
   const isSain = dashboard?.statut === "Sain";
@@ -198,7 +244,7 @@ export default function HomeTableauDeBord() {
 
       {/* BARRE DE STATUT */}
       <div className="flex flex-wrap gap-3 justify-between items-center bg-surface/50 border border-line p-3 rounded-lg text-xs font-bold uppercase tracking-wide">
-        <div className="flex gap-6">
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
           <span className="flex items-center gap-2"><Cpu size={14} className="text-success" /> Espaces suivis : {metrics?.espaces_suivis ?? 0}</span>
           {dashboard?.meteo_exterieure && (
             <span className="flex items-center gap-2 text-info">
@@ -206,13 +252,18 @@ export default function HomeTableauDeBord() {
             </span>
           )}
         </div>
-        <IndicateurFraicheur derniereMaj={derniereMaj} actualisation={actualisation} onActualiser={() => charger()} />
+        <IndicateurFraicheur derniereMaj={derniereMaj} echec={echec} actualisation={actualisation}
+                             calcul={calcul} onActualiser={actualiser} />
       </div>
 
-      {error && (
-        <div role="alert" className="bg-danger-soft border border-danger-line text-danger p-3 rounded-lg text-sm font-bold flex items-center gap-2">
-          <AlertTriangle size={16} /> {error}
-        </div>
+      {/* Texte fixe (heure exacte, pas de durée qui avance) : l'alerte n'est annoncée qu'une fois */}
+      {echec && (
+        <Alert ton="danger" className="flex items-center gap-2 font-bold">
+          <AlertTriangle size={16} aria-hidden />
+          {derniereMaj
+            ? `Actualisation impossible : les données affichées datent de ${formaterHeureLisible(derniereMaj)}. Nouvelle tentative automatique toutes les 30 s.`
+            : "Impossible de récupérer les données du tableau de bord. Nouvelle tentative automatique toutes les 30 s."}
+        </Alert>
       )}
       {feedback && (
         <div role="status" className={`p-3 rounded-lg text-sm font-bold border ${feedback.ok ? "bg-success-soft border-success/20 text-success" : "bg-danger-soft border-danger-line text-danger"}`}>
@@ -224,7 +275,7 @@ export default function HomeTableauDeBord() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 p-6 rounded-2xl border-2 bg-surface border-line relative overflow-hidden">
           <div className="flex items-center gap-6 relative z-10">
-            <div className={`p-4 rounded-xl ${isSain ? "bg-primary text-on-accent" : "bg-amber-500 text-slate-950"}`}>
+            <div className={`p-4 rounded-xl ${isSain ? "bg-primary text-on-accent" : "bg-warning-soft text-warning border border-warning"}`}>
               {isSain ? <CheckCircle size={32} aria-hidden /> : <AlertTriangle size={32} aria-hidden />}
             </div>
             <div>
@@ -286,8 +337,16 @@ export default function HomeTableauDeBord() {
             const ouvert = Boolean(ouverts[capteur.espace_id]);
             return (
               <article key={capteur.espace_id} className="bg-surface/30 p-6 rounded-2xl border border-line/50">
-                <header className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-black text-fg">{capteur.nom}</h3>
+                <header className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                  <div>
+                    <h3 className="text-sm font-black text-fg">{capteur.nom}</h3>
+                    {capteur.timestamp && (
+                      <p className="text-xs text-fg-muted">
+                        Mesure calculée <Horodatage valeur={capteur.timestamp} maintenant={maintenant} format="moment" />
+                        {" ("}<Horodatage valeur={capteur.timestamp} maintenant={maintenant} />{")"}
+                      </p>
+                    )}
+                  </div>
                   <Badge ton={TON_STATUT[capteur.statut] ?? "neutre"}>{capteur.statut}</Badge>
                 </header>
                 <DecisionPrevision decision={capteur.decision} dateBascule={capteur.date_bascule} dateCalcul={dashboard?.date_calcul} />
@@ -354,7 +413,7 @@ export default function HomeTableauDeBord() {
 
 function ActionCard({ site, onAction, actionEnCours }) {
   return (
-    <div className="bg-surface/80 border-l-4 border-l-rose-500 border border-line p-4 rounded-lg">
+    <div className="bg-surface/80 border-l-4 border-l-danger border border-line p-4 rounded-lg">
       <div className="flex justify-between items-center mb-3">
         <span className="text-sm font-bold text-fg truncate w-2/3">{site.nom}</span>
         <span className="text-xs font-bold text-danger">{formatNombre(site.sante_percent)} % santé</span>
@@ -370,7 +429,7 @@ function ActionCard({ site, onAction, actionEnCours }) {
               type="button"
               onClick={() => onAction(site, action)}
               disabled={Boolean(actionEnCours)}
-              className={`${action.classe} text-xs font-bold py-2 rounded flex items-center justify-center gap-1 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white`}
+              className={`${action.classe} text-xs font-bold py-2 rounded flex items-center justify-center gap-1 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
             >
               <Icone size={12} aria-hidden /> {enCours ? "…" : action.label}
             </button>

@@ -128,6 +128,7 @@ Documentation : [exploitation](documentation/exploitation.md) · [back-end](docu
 [design system](documentation/design_system.md) · [recette 1.0.0-rc1](documentation/recette_v1.0.0-rc1.md) ·
 [journal des versions](CHANGELOG.md)
 
-Tests de bout en bout (pile démarrée) : `cd front_end && npm run test:e2e`
+Tests de bout en bout (pile démarrée) : `cd front_end && npm run test:e2e` ; tests unitaires du front
+(sans pile) : `npm run test:unitaires`
 
 *Développé pour une gestion durable des ressources urbaines.*

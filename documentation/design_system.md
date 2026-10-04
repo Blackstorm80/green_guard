@@ -47,9 +47,11 @@ le navigateur. Le thème est appliqué avant le premier rendu (`main.jsx`), via
 | `Modal` | `role="dialog"`, `aria-modal`, titre relié, focus piégé, Échap et clic sur le voile pour fermer, focus rendu à l'élément d'origine. |
 | `Card`, `Badge`, `Alert` | `Alert ton="danger"` est annoncé immédiatement (`role="alert"`), les autres tons poliment (`role="status"`). |
 | `Logo`, `LogoMarque` | Marque unique « GreenGuard » (même dessin que `public/favicon.svg`). |
+| `Horodatage` | Instant dans un `<time dateTime>` (date et heure complètes en infobulle) ; formats `relatif` (« il y a 3 min »), `moment` (« à 14 h 05 », « hier à 23 h 00 ») et `date-heure`. Reçoit `maintenant` de `useHorloge`. Voir § 6. |
 
 Référentiels partagés (types de sol, rôles, statuts) : `src/lib/referentiels.js`.
-Hooks : `useTitrePage(titre)` (titre d'onglet) et `useRequete(charger)` (chargement annulable).
+Hooks : `useTitrePage(titre)` (titre d'onglet), `useRequete(charger)` (chargement annulable),
+`useHorloge(intervalleMs)` et `useActualisationPeriodique(actualiser, intervalleMs)` (§ 6).
 
 ## 5. Règles d'accessibilité appliquées
 
@@ -60,3 +62,44 @@ Hooks : `useTitrePage(titre)` (titre d'onglet) et `useRequete(charger)` (chargem
 - Pas de `div` cliquable : boutons ou liens, avec état (`aria-pressed`, `aria-expanded`, `aria-selected`).
 - Images : texte alternatif, ou pictogramme `role="img"` avec libellé si la photo manque.
 - Tableaux : `caption`, en-têtes `scope="col"`.
+
+## 6. Heures, durées et fraîcheur des données
+
+Règle : **toute heure, date du jour ou durée relative affichée avance toute seule**, sans recharger la
+page. Une heure figée (« 14:32:05 » qui ne bouge plus) est un défaut. Pour toute nouvelle page :
+
+1. **Instant courant** : `const maintenant = useHorloge(60000)` (ou `useHorloge(1000)` pour un
+   affichage à la seconde, réservé à un petit composant pour ne pas redessiner toute la page).
+   Le battement est aligné sur la minute (la date bascule à minuit), suspendu onglet masqué et
+   rattrapé à son retour.
+2. **Formatage** : uniquement `src/lib/temps.js` (Intl, `fr-FR`) — `formaterIlYa(valeur, maintenant)`
+   (« à l'instant », « il y a 3 min », « il y a 2 h », puis comme `formaterMoment` ; secondes
+   seulement avec `{ secondes: true }` et une horloge à la seconde), `formaterMoment` (« à 14 h 05 »,
+   « hier à 23 h 00 », « le 1er oct. à 9 h 00 », « le 28 déc. 2025 à 9 h 00 » : année précisée hors
+   année courante), `formaterHeureLisible`, `formaterDuree` (« 4 min »), `formaterDateHeure`,
+   `formaterDateLongue`, `formaterDateFichier` (date locale d'un nom de fichier, jamais
+   `toISOString().slice(0, 10)` qui donne la date UTC).
+   Les valeurs de l'API passent par `enDate` : une heure ISO sans fuseau (SQLite) est lue en UTC.
+   Pas de `toLocaleString` dispersé dans les pages.
+3. **Affichage** : `<Horodatage valeur={iso} maintenant={maintenant} />` — un `<time dateTime>`,
+   date et heure complètes en infobulle et, pour le format relatif, en texte `sr-only` (l'infobulle
+   n'est atteignable ni au clavier ni au toucher). Pas d'`aria-live` sur une heure qui change : le lecteur
+   d'écran ne doit pas parler chaque minute. Les alertes (`Alert ton="danger"`) gardent un texte fixe
+   (heure exacte, pas de durée qui avance) pour n'être annoncées qu'une fois.
+4. **Données rafraîchies** : `useActualisationPeriodique(actualiser, intervalleMs)` — chargement
+   immédiat, puis à intervalle onglet visible, et tout de suite au retour sur l'onglet ou dans la
+   fenêtre ; jamais deux requêtes simultanées. Chaque requête a un délai maximal (`delaiMaxMs`,
+   15 s) : une requête sans réponse est abandonnée (signal annulé avec une `TimeoutError`) et doit
+   être affichée comme un échec — dans `actualiser(signal)`, n'ignorer que les erreurs pour
+   lesquelles `estAnnulation(err, signal)` est vrai (démontage). Une demande explicite (fonction
+   renvoyée, par exemple après une écriture) arrivée pendant une actualisation est relancée à sa fin.
+   Le bouton « Actualiser » n'est jamais `disabled` (le focus serait renvoyé sur `<body>` à chaque
+   actualisation automatique) : nom accessible stable, état porté par `aria-busy` et un texte
+   visible « Actualisation… », clic sans effet pendant le chargement. Afficher la fraîcheur (« Données mises à jour il y a
+   X »), conserver l'instant de la dernière réussite en cas d'échec, signaler les données anciennes
+   par un pictogramme **et** un texte (« Données non actualisées depuis 4 min : nouvelle tentative… »).
+   Distinguer la fraîcheur de l'affichage de l'heure de calcul des mesures (bilan horaire :
+   « Mesures calculées à 14 h 00 »).
+5. **Tests** : formatage dans `src/lib/temps.test.js` (`npm run test:unitaires`, Node sans
+   dépendance) ; comportement dans le navigateur avec l'horloge simulée de Playwright
+   (`page.clock.install()` puis `page.clock.fastForward("02:00")`), comme `e2e/horloge.spec.js`.

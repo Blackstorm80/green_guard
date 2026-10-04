@@ -29,3 +29,31 @@ export async function ouvrirMenuSiBesoin(page) {
   const bouton = page.getByRole("button", { name: "Ouvrir le menu" });
   if (await bouton.isVisible()) await bouton.click();
 }
+
+/** Route de l'API du tableau de bord (pour la simuler ou la faire échouer). */
+export const ROUTE_TABLEAU_DE_BORD = "**/capteurs/dashboard**";
+
+/**
+ * Réponse de /capteurs/dashboard pour un compte qui suit deux espaces dont les mesures ont été
+ * calculées à l'instant `timestamp` (ISO) : un espace sain et un espace critique (carte d'actions).
+ * Un compte e2e neuf n'a aucun espace : sans cette réponse simulée, l'heure de calcul des mesures,
+ * son signal « en retard » et les cartes d'espace ne seraient jamais affichés.
+ */
+export function tableauDeBordSimule(timestamp) {
+  const espace = (espace_id, nom, statut, sante_percent) => ({
+    espace_id, nom, statut, sante_percent, timestamp,
+    temperature_c: 21.5, humidite_percent: statut === "Critique" ? 18 : 55, humidite_air_percent: 60,
+    co2_ppm: 420, reserve_eau_mm: 30, reserve_max_mm: 60, etc_mm: 3.2,
+    dose_recommandee: { mm: 12, litres: 1200, minutes: 40 },
+  });
+  return {
+    statut: "Attention",
+    message: "1 espace en état critique.",
+    capteurs: [espace(1, "Parc des Tilleuls", "Sain", 92), espace(2, "Square Voltaire", "Critique", 20)],
+    metrics: {
+      sante_globale_percent: 56, espaces_suivis: 2, espaces_avec_donnees: 2, espaces_stress: 1,
+      espaces_critiques: 1, co2_moyen_ppm: 420, qualite_air: "Bonne",
+    },
+    date_calcul: timestamp.slice(0, 10),
+  };
+}

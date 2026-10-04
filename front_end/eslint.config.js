@@ -27,8 +27,8 @@ export default defineConfig([
     },
   },
   {
-    // Fichiers exécutés par Node (configuration, tests de bout en bout)
-    files: ['*.config.js', 'e2e/**/*.js'],
+    // Fichiers exécutés par Node (configuration, tests unitaires et de bout en bout)
+    files: ['*.config.js', 'e2e/**/*.js', 'src/**/*.test.js'],
     languageOptions: { globals: globals.node },
   },
 ])

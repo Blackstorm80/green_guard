@@ -2,11 +2,13 @@ import { useCallback, useMemo, useState } from "react";
 import { CheckCircle2, Download, Printer } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { useRequete, useTitrePage } from "../../lib/hooks";
+import { useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
+import { enDate, estRecent, formaterDateFichier, formaterDateHeure } from "../../lib/temps";
 import { LIBELLES_INTERVENTION, LIBELLES_STATUT_INTERVENTION, peut } from "../../lib/referentiels";
 import { Button } from "../../components/ui/Button";
 import { Field } from "../../components/ui/Field";
 import { Alert, Badge, Card } from "../../components/ui/Card";
+import { Horodatage } from "../../components/ui/Horodatage";
 import { ModaleArrosage } from "../../components/interventions/ModaleArrosage";
 
 const TON_STATUT = { planifiee: "info", en_cours: "alerte", terminee: "succes" };
@@ -18,7 +20,7 @@ const chargerDonnees = async (signal) => {
 };
 
 const formatVolume = (litres) => (typeof litres === "number" ? `${litres.toLocaleString("fr-FR")} L` : "—");
-const formatDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—");
+const formatDate = (iso) => (iso ? formaterDateHeure(iso) : "—");
 
 /** Export CSV compatible Excel (séparateur « ; », BOM UTF-8, champs échappés). */
 function exporterCsv(lignes, nomEspace) {
@@ -31,7 +33,7 @@ function exporterCsv(lignes, nomEspace) {
   const csv = [entete, ...corps].map((l) => l.map(echapper).join(";")).join("\r\n");
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
-  lien.download = `greenguard-interventions-${new Date().toISOString().slice(0, 10)}.csv`;
+  lien.download = `greenguard-interventions-${formaterDateFichier()}.csv`;
   lien.click();
   URL.revokeObjectURL(lien.href);
 }
@@ -45,6 +47,8 @@ export default function Rapports() {
   const [erreurAction, setErreurAction] = useState("");
   const [aTerminer, setATerminer] = useState(null);
   const majFiltre = (champ) => (e) => setFiltres((f) => ({ ...f, [champ]: e.target.value }));
+  // Horloge à la minute : « il y a 3 min » des interventions récentes avance sans recharger
+  const maintenant = useHorloge(60000);
 
   const nomsEspaces = useMemo(() => Object.fromEntries(donnees.espaces.map((e) => [e.id, e.nom])), [donnees.espaces]);
   const nomEspace = useCallback((id) => nomsEspaces[id] ?? `Espace n°${id}`, [nomsEspaces]);
@@ -54,7 +58,7 @@ export default function Rapports() {
     const au = filtres.au ? new Date(`${filtres.au}T23:59:59`) : null;
     const recherche = filtres.recherche.trim().toLowerCase();
     return donnees.interventions.filter((i) => {
-      const date = new Date(i.cree_le);
+      const date = enDate(i.cree_le);
       if (du && date < du) return false;
       if (au && date > au) return false;
       if (filtres.espaceId && String(i.espace_id) !== filtres.espaceId) return false;
@@ -197,7 +201,14 @@ export default function Rapports() {
             )}
             {lignes.map((i) => (
               <tr key={i.id} className="text-fg-soft">
-                <td className="whitespace-nowrap px-4 py-3">{formatDate(i.cree_le)}</td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  <Horodatage valeur={i.cree_le} format="date-heure" />
+                  {estRecent(i.cree_le, maintenant) && (
+                    <span className="block text-xs text-fg-muted">
+                      <Horodatage valeur={i.cree_le} maintenant={maintenant} />
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3 font-medium text-fg">{nomEspace(i.espace_id)}</td>
                 <td className="px-4 py-3">{LIBELLES_INTERVENTION[i.type] ?? i.type}</td>
                 <td className="px-4 py-3">{i.description || "—"}</td>

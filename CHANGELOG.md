@@ -33,6 +33,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 - Documentation interactive fermée par défaut (`ENABLE_DOCS=false` : `/docs`, `/redoc`, `/openapi.json` en 404).
 
 ### Corrigé
+- Front : l'heure et la fraîcheur des données avancent seules, sans recharger la page. Horloge de
+  l'en-tête (la date bascule à minuit) ; tableau de bord « Données mises à jour il y a X » distinct de
+  « Mesures calculées à 14 h 00 », actualisation immédiate au retour sur l'onglet, avertissement si
+  l'actualisation échoue ou si les données datent de plus de 2 min ; notifications relues chaque minute ;
+  interventions récentes datées « il y a … » dans Rapports. Heures ISO sans fuseau lues en UTC.
+  Hooks `useHorloge` et `useActualisationPeriodique`, composant `Horodatage`, tests unitaires
+  (`npm run test:unitaires`) et de bout en bout avec horloge simulée (`e2e/horloge.spec.js`).
+  Une requête restée sans réponse est abandonnée après 15 s et signalée comme un échec (elle ne
+  bloque plus les actualisations suivantes) ; une actualisation demandée pendant une autre est
+  relancée à sa fin ; le bouton Actualiser garde le focus ; premier chargement en échec sans état
+  vide trompeur ; heure exacte en texte accessible ; dates d'une autre année précisées, nom de
+  l'export CSV à la date locale.
 - Jour du bilan hydrique calculé dans le fuseau métier (`FUSEAU_HORAIRE`, Europe/Paris) et non en UTC,
   comme les cumuls météo Open-Meteo : entre 0 h et 2 h, le bilan de la veille n'est plus écrasé.
 - Impact carbone : facteur sourcé (Nowak & Crane, 2002 : ≈ 1,12 kg CO₂/m²/an, majorant) au lieu

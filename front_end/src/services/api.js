@@ -45,6 +45,10 @@ async function request(path, { method = "GET", body, form, signalerExpiration = 
   try {
     response = await fetch(`${BASE_URL}${path}`, { method, headers, body: payload, signal, credentials: "include" });
   } catch (err) {
+    // Requête abandonnée faute de réponse (délai de useActualisationPeriodique) : un échec à afficher
+    if (signal?.aborted && signal.reason?.name === "TimeoutError") {
+      throw new ApiError("Le serveur ne répond pas. Vérifiez votre connexion.", 0);
+    }
     if (err.name === "AbortError") throw err;
     throw new ApiError("Serveur injoignable. Vérifiez votre connexion.", 0);
   }

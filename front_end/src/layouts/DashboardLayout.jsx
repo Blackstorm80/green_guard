@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
@@ -7,22 +7,28 @@ import { cn } from "../lib/utils";
 import Breadcrumbs from "../components/navigation/Breadcrumbs";
 import { api } from "../services/api";
 import { enregistrerTheme, EVENEMENT_THEME } from "../lib/theme";
-import { useHorloge } from "../lib/hooks";
-import { formaterDateLongue, formaterHeure, formaterIlYa } from "../lib/temps";
+import { estAnnulation, useActualisationPeriodique, useHorloge } from "../lib/hooks";
+import { formaterDateLongue, formaterHeure } from "../lib/temps";
+import { Horodatage } from "../components/ui/Horodatage";
 
 const VILLE_PAR_DEFAUT = "Lyon";
+const INTERVALLE_NOTIFICATIONS_MS = 60000;
 
-/** Heure courante, mise à jour chaque minute sans recharger (pas d'aria-live : le lecteur d'écran ne l'annonce pas en boucle). */
+/**
+ * Heure courante HH:MM et date du jour, mises à jour chaque minute sans recharger (la date bascule à
+ * minuit). Pas d'aria-live : le lecteur d'écran ne l'annonce pas en boucle. Sur mobile, la date reste
+ * dans le texte accessible et l'infobulle.
+ */
 function Horloge({ maintenant }) {
   const date = formaterDateLongue(maintenant);
   return (
     <time
       dateTime={maintenant.toISOString()}
       title={date}
-      className="hidden sm:flex flex-col items-end leading-tight tabular-nums"
+      className="flex flex-col items-end leading-tight tabular-nums"
     >
       <span className="text-sm font-bold text-fg">{formaterHeure(maintenant)}</span>
-      <span className="text-xs text-fg-muted first-letter:uppercase">{date}</span>
+      <span className="sr-only sm:not-sr-only text-xs text-fg-muted first-letter:uppercase">{date}</span>
     </time>
   );
 }
@@ -44,8 +50,20 @@ export default function DashboardLayout() {
   const [meteo, setMeteo] = useState(null);
   const [meteoLieu, setMeteoLieu] = useState(VILLE_PAR_DEFAUT);
   const [notifications, setNotifications] = useState([]);
+  const [notificationsIndisponibles, setNotificationsIndisponibles] = useState(false);
   const { loading } = useAuth();
   const maintenant = useHorloge(60000);
+
+  // Notifications relues chaque minute (et au retour sur l'onglet) : les « il y a … » et les nouvelles alertes restent à jour
+  const chargerNotifications = useCallback(async (signal) => {
+    try {
+      setNotifications(await api.getNotifications(signal));
+      setNotificationsIndisponibles(false);
+    } catch (err) {
+      if (!estAnnulation(err, signal)) setNotificationsIndisponibles(true);
+    }
+  }, []);
+  const actualiserNotifications = useActualisationPeriodique(chargerNotifications, INTERVALLE_NOTIFICATIONS_MS);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,7 +80,6 @@ export default function DashboardLayout() {
         setMeteo(null);
       }
     })();
-    api.getNotifications(controller.signal).then(setNotifications).catch(() => {});
     return () => controller.abort();
   }, []);
 
@@ -94,6 +111,8 @@ export default function DashboardLayout() {
     try {
       const maj = await api.markNotificationAsRead(notification.id);
       setNotifications((liste) => liste.map((n) => (n.id === maj.id ? maj : n)));
+      // Une relecture partie avant cette écriture la remettrait « non lue » : on en redemande une après
+      actualiserNotifications();
     } catch {
       /* sans incidence : la notification reste non lue */
     }
@@ -171,7 +190,7 @@ export default function DashboardLayout() {
                 )}
               >
                 <Bell className="w-5 h-5" aria-hidden />
-                {nonLues > 0 && <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full border-2 border-canvas" />}
+                {nonLues > 0 && <span className="absolute top-2 right-2 w-2 h-2 bg-danger rounded-full border-2 border-canvas" />}
               </button>
 
               {showNotifs && (
@@ -180,7 +199,12 @@ export default function DashboardLayout() {
                     <h2 className="text-sm font-bold text-fg">Notifications</h2>
                   </div>
                   <ul className="max-h-96 overflow-y-auto">
-                    {notifications.length === 0 && (
+                    {notificationsIndisponibles && (
+                      <li className="p-4 text-sm text-warning">
+                        Notifications indisponibles pour le moment : nouvelle tentative chaque minute.
+                      </li>
+                    )}
+                    {notifications.length === 0 && !notificationsIndisponibles && (
                       <li className="p-4 text-sm text-fg-muted">Aucune notification.</li>
                     )}
                     {notifications.map((n) => (
@@ -192,9 +216,7 @@ export default function DashboardLayout() {
                         >
                           <p className={cn("text-sm", n.is_read ? "text-fg-muted" : "font-bold text-fg")}>{n.message}</p>
                           <p className="text-xs text-fg-muted mt-1">
-                            <time dateTime={n.created_at} title={new Date(n.created_at).toLocaleString("fr-FR")}>
-                              {formaterIlYa(n.created_at, maintenant)}
-                            </time>
+                            <Horodatage valeur={n.created_at} maintenant={maintenant} />
                           </p>
                         </button>
                       </li>

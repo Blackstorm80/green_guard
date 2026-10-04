@@ -76,6 +76,7 @@ jobs:
           cache-dependency-path: front_end/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
+      - run: npm run test:unitaires
       - run: npm run build
       - name: Audit des dépendances (vulnérabilités hautes et critiques)
         run: npm audit --omit=dev --audit-level=high
