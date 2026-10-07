@@ -46,6 +46,7 @@ test.describe("Parcours critiques", () => {
     await dialogue.getByLabel("Ville ou commune").fill("Lyon");
     await dialogue.getByLabel(/Latitude/).fill("45.7640");
     await dialogue.getByLabel(/Longitude/).fill("4.8357");
+    await dialogue.getByLabel("Public sensible à la chaleur").selectOption("ecole");
     await dialogue.getByRole("button", { name: "Enregistrer l'espace" }).click();
     await expect(dialogue).toBeHidden();
 
@@ -53,6 +54,7 @@ test.describe("Parcours critiques", () => {
     await expect(carte).toBeVisible();
     await carte.click();
     const edition = page.getByRole("dialog", { name: "Modifier « Parc E2E »" });
+    await expect(edition.getByLabel("Public sensible à la chaleur")).toHaveValue("ecole");
     await edition.getByLabel(/^Nom/).fill("Parc E2E renommé");
     await edition.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.getByRole("button", { name: "Modifier Parc E2E renommé" })).toBeVisible();

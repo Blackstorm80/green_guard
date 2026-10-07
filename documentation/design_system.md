@@ -48,7 +48,11 @@ le navigateur. Le thème est appliqué avant le premier rendu (`main.jsx`), via
 | `Card`, `Badge`, `Alert` | `Alert ton="danger"` est annoncé immédiatement (`role="alert"`), les autres tons poliment (`role="status"`). |
 | `Logo`, `LogoMarque` | Marque unique « GreenGuard » (même dessin que `public/favicon.svg`). |
 
-Référentiels partagés (types de sol, rôles, statuts) : `src/lib/referentiels.js`.
+Référentiels partagés (types de sol, rôles, statuts, sources d'eau, publics sensibles à la chaleur) :
+`src/lib/referentiels.js`.
+Bandeau « Épisode de chaleur prévu » du tableau de bord : `Alert ton="alerte"` (annoncé poliment), titre en gras
+et phrase calculée par l'API (`canicule.texte`), pictogramme thermomètre décoratif (`aria-hidden`) ; absent sans
+épisode prévu.
 Hooks : `useTitrePage(titre)` (titre d'onglet) et `useRequete(charger)` (chargement annulable).
 
 ## 5. Règles d'accessibilité appliquées

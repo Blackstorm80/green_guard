@@ -9,7 +9,7 @@ import csv
 import io
 import logging
 import time as horloge
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Protocol
@@ -21,6 +21,8 @@ from application.dto.secheresse import (
     SyntheseSecheresseDTO,
 )
 from domain.logic.arrosage import ArrosageNonComptableError, horodatage_arrosage
+from domain.logic.canicule import AUCUNE as SENSIBILITE_AUCUNE
+from domain.logic.canicule import VigilanceCanicule, prioritaire_canicule
 from domain.logic.plantations import date_plantation_effective
 from domain.logic.prevision import formater_jour
 from domain.logic.secheresse import (
@@ -230,10 +232,15 @@ def evaluer_espace(espace: EspaceSecheresse, restriction: RestrictionSecheresse 
 
 
 def secheresse_espace(espace: EspaceSecheresse, restriction: RestrictionSecheresse | None,
-                      regles: ReglesSecheresse, maintenant_local: datetime) -> SecheresseEspaceDTO:
+                      regles: ReglesSecheresse, maintenant_local: datetime,
+                      vigilance: VigilanceCanicule | None = None) -> SecheresseEspaceDTO:
+    """vigilance : chaleur prévue au point de l'espace ; un public sensible passe alors en tête des priorités."""
     jour = maintenant_local.date()
     evaluation = evaluer_espace(espace, restriction, regles, jour, maintenant_local.time())
-    priorite = priorite_secheresse(_attribut(espace, "type_espace"), date_plantation(espace), jour, regles)
+    sensibilite = _attribut(espace, "sensibilite") or SENSIBILITE_AUCUNE
+    canicule = prioritaire_canicule(sensibilite, vigilance)
+    priorite = priorite_secheresse(_attribut(espace, "type_espace"), date_plantation(espace), jour, regles,
+                                   prioritaire_canicule=canicule)
     return SecheresseEspaceDTO(
         niveau=evaluation.niveau, autorise_maintenant=evaluation.autorise,
         interdit_toute_la_journee=evaluation.interdit_toute_la_journee,
@@ -244,6 +251,7 @@ def secheresse_espace(espace: EspaceSecheresse, restriction: RestrictionSecheres
         releve_le=restriction.recupere_le if restriction else None,
         releve_du=restriction.date if restriction else None,
         priorite_secheresse=priorite, priorite_libelle=LIBELLES_PRIORITE[priorite],
+        sensibilite=sensibilite, prioritaire_canicule=canicule,
     )
 
 
@@ -253,13 +261,19 @@ def etat_secheresse(
     regles: ReglesSecheresse,
     fuseau: tzinfo,
     maintenant: datetime | None = None,
+    vigilances: Mapping[int, VigilanceCanicule] | None = None,
+    avertissement_canicule: str | None = None,
 ) -> EtatSecheresseDTO:
-    """Niveau du jour de chaque espace de l'organisation (relevés déjà en base) et synthèse."""
+    """Niveau du jour de chaque espace de l'organisation (relevés déjà en base) et synthèse.
+
+    vigilances : chaleur prévue au point des espaces (priorités canicule) ; avertissement_canicule : signalé tel
+    quel (prévision de chaleur indisponible)."""
     local = (maintenant or datetime.now(UTC)).astimezone(fuseau)
     restrictions = restrictions_en_vigueur([e.id for e in espaces], local.date(), repo)
+    vigilances = vigilances or {}
     lignes = []
     for espace in espaces:
-        detail = secheresse_espace(espace, restrictions.get(espace.id), regles, local)
+        detail = secheresse_espace(espace, restrictions.get(espace.id), regles, local, vigilances.get(espace.id))
         lignes.append(EtatEspaceSecheresseDTO(
             **detail.model_dump(), espace_id=espace.id, nom=espace.nom, ville=_attribut(espace, "ville"),
             source_eau=_attribut(espace, "source_eau") or RESEAU,
@@ -279,6 +293,12 @@ def etat_secheresse(
     if repris:
         avertissements.append(f"Relevé VigiEau du jour manquant pour {repris} espace(s) : leur dernier niveau "
                               "connu est appliqué.")
+    canicule = sum(1 for l in lignes if l.prioritaire_canicule)
+    if canicule:
+        avertissements.append(f"Épisode de chaleur prévu : {canicule} espace(s) fréquenté(s) par un public sensible "
+                              "passent en tête des priorités d'arrosage.")
+    if avertissement_canicule:
+        avertissements.append(avertissement_canicule)
     avertissement = " ".join(avertissements) or None
     return EtatSecheresseDTO(
         date=local.date(),

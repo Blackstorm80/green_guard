@@ -48,9 +48,12 @@ SOURCE_REGLES = ("Valeurs par défaut : guide national de mise en œuvre des mes
 
 INTERDIT = "interdit"   # code de décision : besoin d'arrosage, mais arrosage interdit
 
-# Priorité de l'eau disponible : jeunes plantations, puis arbres, puis massifs, puis le reste (gazons)
+# Priorité de l'eau disponible : jeunes plantations, puis arbres, puis massifs, puis le reste (gazons).
+# En vigilance canicule, un espace fréquenté par un public sensible (domain/logic/canicule.py) passe avant tous.
+PRIORITE_CANICULE = 0
 PRIORITE_JEUNES_PLANTATIONS, PRIORITE_ARBRES, PRIORITE_MASSIFS, PRIORITE_AUTRES = 1, 2, 3, 4
 LIBELLES_PRIORITE = {
+    PRIORITE_CANICULE: "Public sensible (canicule)",
     PRIORITE_JEUNES_PLANTATIONS: "Jeunes plantations", PRIORITE_ARBRES: "Arbres",
     PRIORITE_MASSIFS: "Massifs", PRIORITE_AUTRES: "Gazons et autres",
 }
@@ -207,7 +210,10 @@ def plage_autorisee(niveau: str | None, plage_interdite: str | None) -> str:
 
 
 def priorite_secheresse(type_espace: str | None, date_plantation: date | None, jour: date,
-                        regles: ReglesSecheresse) -> int:
+                        regles: ReglesSecheresse, prioritaire_canicule: bool = False) -> int:
+    """prioritaire_canicule : public sensible et chaleur prévue à son point (canicule.prioritaire_canicule)."""
+    if prioritaire_canicule:
+        return PRIORITE_CANICULE
     if jeune_plantation(date_plantation, jour, regles):
         return PRIORITE_JEUNES_PLANTATIONS
     type_ = (type_espace or "").strip().lower()

@@ -3,9 +3,16 @@ from datetime import UTC, datetime, tzinfo
 
 from application.dto.capteurs import DashboardCapteursDTO, LectureCapteurDTO, MetriquesDashboardDTO
 from application.dto.meteo import MeteoDTO
+from application.use_cases.canicule import episode_dto, sensibilite_de
 from application.use_cases.meteo import obtenir_meteo_actuelle
-from application.use_cases.prevision import decision_dto, previsions_des_lectures
+from application.use_cases.prevision import (
+    decision_dto,
+    lire_meteo_prevue,
+    previsions_des_lectures,
+    vigilances_canicule,
+)
 from application.use_cases.secheresse import evaluer_espace, secheresse_espace
+from domain.logic.canicule import SEUIL_CANICULE_DEFAUT_C, est_sensible
 from domain.logic.secheresse import ReglesSecheresse, appliquer_restriction
 from domain.models import RestrictionSecheresse
 from domain.ports.capteurs import STATUT_SANS_DONNEE, EspaceIdentifie, ICapteurService
@@ -51,18 +58,26 @@ def obtenir_dashboard_capteurs(
     maintenant: datetime | None = None,
     regles: ReglesSecheresse | None = None,
     restrictions: Mapping[int, RestrictionSecheresse] | None = None,
+    seuil_canicule_c: float = SEUIL_CANICULE_DEFAUT_C,
 ) -> DashboardCapteursDTO:
     """Tableau de bord des espaces fournis (déjà filtrés sur l'utilisateur par l'appelant).
 
     Chaque lecture porte la décision de la prévision à 7 jours et la date de bascule en Critique,
     absentes si la météo prévue est indisponible. Avec des règles sécheresse, chaque lecture porte aussi
     le niveau VigiEau du jour (relevés fournis) ; la décision et la dose en tiennent compte.
+    La prévision (lue une fois par espace) sert aussi la vigilance canicule : épisode de chaleur prévu sur J..J+2
+    et espaces fréquentés par un public sensible, placés en tête des priorités d'arrosage.
     """
     brutes = capteur_service.lectures_actuelles(espaces)
     local = (maintenant or datetime.now(UTC)).astimezone(fuseau)
     aujourd_hui = local.date()
-    previsions = previsions_des_lectures(espaces, brutes, meteo_service, aujourd_hui)
     par_id = {e.id: e for e in espaces}
+    # Prévision lue pour les espaces qui ont un bilan FAO-56 (décision) ou un public sensible (canicule)
+    a_lire = [par_id[b.espace_id] for b in brutes if b.espace_id in par_id
+              and (b.etat_hydrique is not None or est_sensible(sensibilite_de(par_id[b.espace_id])))]
+    meteo_prevue = lire_meteo_prevue(a_lire, meteo_service)
+    previsions = previsions_des_lectures(espaces, brutes, meteo_service, aujourd_hui, meteo_prevue)
+    vigilances = vigilances_canicule(meteo_prevue, aujourd_hui, seuil_canicule_c)
     lectures = []
     for brute in brutes:
         lecture = LectureCapteurDTO.model_validate(brute)
@@ -71,7 +86,8 @@ def obtenir_dashboard_capteurs(
         if regles is not None and espace is not None:
             restriction = (restrictions or {}).get(espace.id)
             evaluation = evaluer_espace(espace, restriction, regles, aujourd_hui)
-            mise_a_jour = {"secheresse": secheresse_espace(espace, restriction, regles, local)}
+            mise_a_jour = {"secheresse": secheresse_espace(espace, restriction, regles, local,
+                                                           vigilances.get(espace.id))}
             if evaluation.interdit_toute_la_journee:
                 mise_a_jour["dose_recommandee"] = None   # aucune dose conseillée pour un arrosage interdit
             lecture = lecture.model_copy(update=mise_a_jour)
@@ -110,4 +126,5 @@ def obtenir_dashboard_capteurs(
         capteurs=lectures,
         metrics=metrics,
         date_calcul=aujourd_hui,
+        canicule=episode_dto(espaces, vigilances, aujourd_hui, {l.espace_id: l.statut for l in lectures}),
     )

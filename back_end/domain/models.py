@@ -22,6 +22,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import column_property, relationship
 
+from domain.logic.canicule import AUCUNE as SENSIBILITE_AUCUNE
+from domain.logic.canicule import SENSIBILITES
 from domain.logic.droits import LECTEUR, ROLES, permissions_du_role
 from domain.logic.fao56 import reserve_utile_de_l_espace
 from domain.logic.plantations import EN_GARANTIE, STATUTS_PLANTATION, STATUTS_VIVANTS
@@ -152,7 +154,10 @@ class Alerte(Base):
 #  3. ESPACES & LOGIQUE MÉTIER
 class EspaceVert(Base):
     __tablename__ = "espaces_verts"
-    __table_args__ = (CheckConstraint(_in("source_eau", SOURCES_EAU), name="source_eau"),)
+    __table_args__ = (
+        CheckConstraint(_in("source_eau", SOURCES_EAU), name="source_eau"),
+        CheckConstraint(_in("sensibilite", SENSIBILITES), name="sensibilite"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     nom = Column(String, nullable=False)
@@ -181,6 +186,8 @@ class EspaceVert(Base):
     # Mode sécheresse : ressource prélevée (zone d'alerte VigiEau) et âge de la plantation (dérogation)
     source_eau = Column(String(20), nullable=False, default=RESEAU, server_default=RESEAU)
     date_plantation = Column(Date, nullable=True)
+    # Public sensible à la chaleur qui fréquente l'espace (priorités canicule) : école, crèche, EHPAD…
+    sensibilite = Column(String(20), nullable=False, default=SENSIBILITE_AUCUNE, server_default=SENSIBILITE_AUCUNE)
     cree_le = Column(DateTime(timezone=True), server_default=func.now())
 
     organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)

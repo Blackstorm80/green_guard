@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from application.dto.canicule import EpisodeChaleurDTO
 from application.dto.meteo import MeteoDTO
 from application.dto.secheresse import SecheresseEspaceDTO
 
@@ -77,6 +78,9 @@ class DashboardCapteursDTO(BaseModel):
     metrics: MetriquesDashboardDTO
     # Jour métier du calcul (fuseau du serveur) : référence pour situer les dates de bascule
     date_calcul: date | None = None
+    # « Épisode de chaleur prévu » (J..J+2) et espaces fréquentés par un public sensible à arroser en priorité ;
+    # null sans chaleur prévue au seuil de l'organisation ou si la météo prévue est indisponible
+    canicule: EpisodeChaleurDTO | None = None
 
 
 class DiagnosticDTO(BaseModel):

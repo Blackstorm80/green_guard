@@ -1,5 +1,6 @@
 from datetime import date
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from domain.logic.impact import JourBilan
@@ -44,6 +45,15 @@ class BilanHydriqueRepositoryImpl(IBilanHydriqueRepository):
             .order_by(BilanHydriqueJournalier.date)
             .all()
         )
+
+    def cumul_et0(self, espace_id: int, du: date, au: date) -> tuple[float, int]:
+        b = BilanHydriqueJournalier
+        somme, jours = (
+            self.db.query(func.coalesce(func.sum(b.et0_mm), 0.0), func.count(b.et0_mm))
+            .filter(b.espace_id == espace_id, b.date >= du, b.date <= au, b.et0_mm.isnot(None))
+            .one()
+        )
+        return float(somme or 0.0), int(jours or 0)
 
     def lister_periode_organisation(self, organisation_id: int, du: date, au: date) -> list[tuple[int, JourBilan]]:
         # Colonnes seules (pas d'objets ORM) : un an de bilans de 200 espaces = 73 000 lignes

@@ -7,7 +7,7 @@ import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useRequete, useTitrePage } from "../../lib/hooks";
 import { DECISIONS_PREVISION, peut, TON_STATUT } from "../../lib/referentiels";
-import { Badge } from "../../components/ui/Card";
+import { Alert, Badge } from "../../components/ui/Card";
 import { ModaleArrosage } from "../../components/interventions/ModaleArrosage";
 import { PastilleVigieau } from "../../components/secheresse/PastilleVigieau";
 
@@ -181,6 +181,17 @@ export default function HomeTableauDeBord() {
         <div role="status" className={`p-3 rounded-lg text-sm font-bold border ${feedback.ok ? "bg-success-soft border-success/20 text-success" : "bg-danger-soft border-danger-line text-danger"}`}>
           {feedback.message}
         </div>
+      )}
+
+      {/* ÉPISODE DE CHALEUR PRÉVU (J à J+2) : espaces fréquentés par un public sensible à arroser en priorité */}
+      {dashboard?.canicule && (
+        <Alert ton="alerte" className="flex items-start gap-3">
+          <Thermometer size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <p className="font-bold">Épisode de chaleur prévu</p>
+            <p className="mt-1 font-normal">{dashboard.canicule.texte}</p>
+          </div>
+        </Alert>
       )}
 
       {/* SYNTHÈSE */}

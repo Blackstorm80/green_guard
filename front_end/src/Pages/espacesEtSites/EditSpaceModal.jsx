@@ -4,7 +4,7 @@ import { api } from "../../services/api";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { Alert } from "../../components/ui/Card";
-import { Champ, ChoixSourceEau, Choix } from "./champsEspace";
+import { Champ, ChoixSensibilite, ChoixSourceEau, Choix } from "./champsEspace";
 import { aujourdhuiSaisie, DRAINAGES, EXPOSITIONS, IRRIGATIONS, TYPES_SOL } from "../../lib/referentiels";
 
 const CHAMPS_NUMERIQUES = new Set([
@@ -29,6 +29,7 @@ const valeursInitiales = (espace) => ({
   debit_arrosage_l_min: espace?.debit_arrosage_l_min ?? "",
   date_derniere_fertilisation: espace?.date_derniere_fertilisation ?? "",
   source_eau: espace?.source_eau ?? "reseau",
+  sensibilite: espace?.sensibilite ?? "aucune",
   date_plantation: espace?.date_plantation ?? "",
 });
 
@@ -112,8 +113,9 @@ export default function EditSpaceModal({ espace, onClose, onSuccess }) {
         </fieldset>
 
         <fieldset className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <legend className="mb-3 text-sm font-bold uppercase tracking-wide text-fg-muted">Sécheresse</legend>
+          <legend className="mb-3 text-sm font-bold uppercase tracking-wide text-fg-muted">Sécheresse et canicule</legend>
           <ChoixSourceEau {...lie} />
+          <ChoixSensibilite {...lie} />
           <Champ {...lie} nom="date_plantation" label="Date de plantation" type="date" max={aujourdhuiSaisie()}
                  aide="Une jeune plantation (moins de 2 ans par défaut) peut être arrosée par dérogation." />
         </fieldset>

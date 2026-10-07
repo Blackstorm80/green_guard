@@ -37,12 +37,14 @@ class MeteoJournaliere:
 
 @dataclass(frozen=True)
 class PrevisionJournaliere:
-    """Cumuls prévus d'une journée (jour du fuseau métier) : ET0, pluie et probabilité de pluie maximale."""
+    """Cumuls prévus d'une journée (jour du fuseau métier) : ET0, pluie et probabilité de pluie maximale,
+    température maximale (vigilance canicule)."""
     jour: date
     et0_mm: float | None
     pluie_mm: float
     probabilite_pluie_pct: float | None  # probabilité maximale de la journée (%), régionale
     source: str | None = None
+    temperature_max_c: float | None = None  # température maximale prévue à 2 m (°C) ; None : inconnue
 
 
 class IMeteoService(ABC):

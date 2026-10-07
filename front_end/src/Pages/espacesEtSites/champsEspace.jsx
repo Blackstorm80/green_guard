@@ -1,5 +1,5 @@
 import { Field } from "../../components/ui/Field";
-import { SOURCES_EAU } from "../../lib/referentiels";
+import { SENSIBILITES, SOURCES_EAU } from "../../lib/referentiels";
 
 /** Champ de saisie lié à un objet d'état `valeurs` via son `nom`. */
 export function Champ({ nom, valeurs, onChange, ...props }) {
@@ -13,6 +13,20 @@ export function ChoixSourceEau({ valeurs, onChange }) {
       {(a11y) => (
         <select {...a11y} name="source_eau" value={valeurs.source_eau || "reseau"} onChange={onChange}>
           {Object.entries(SOURCES_EAU).map(([valeur, libelle]) => <option key={valeur} value={valeur}>{libelle}</option>)}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+/** Public sensible à la chaleur (priorités canicule) : valeur obligatoire, « aucun » par défaut. */
+export function ChoixSensibilite({ valeurs, onChange }) {
+  return (
+    <Field label="Public sensible à la chaleur"
+           aide="École, crèche, EHPAD ou hôpital à proximité : l'espace passe en tête des arrosages lors d'un épisode de chaleur prévu.">
+      {(a11y) => (
+        <select {...a11y} name="sensibilite" value={valeurs.sensibilite || "aucune"} onChange={onChange}>
+          {Object.entries(SENSIBILITES).map(([valeur, libelle]) => <option key={valeur} value={valeur}>{libelle}</option>)}
         </select>
       )}
     </Field>

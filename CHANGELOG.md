@@ -25,6 +25,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
   paramètres `GET`/`PUT /organisations/moi/impact` (prix du m³, pratique d'arrosage de référence, saison) ;
   lectures limitées à 30 par utilisateur et par minute ; écritures de `organisations.parametres` sous verrou de
   ligne (plus d'écrasement entre `PUT /moi`, `/moi/secheresse` et `/moi/impact`).
+- Priorités canicule et simulateur de conversion : sensibilité d'usage des espaces (`sensibilite` : école, crèche,
+  EHPAD, hôpital, autre ; migration `0008_canicule_sensibilite`) ; vigilance quand la température maximale prévue
+  atteint le seuil de l'organisation (`seuil_canicule_c`, défaut 33 °C) sur J..J+2 : espaces sensibles en tête de
+  la tournée et du tri sécheresse, « épisode de chaleur prévu » au tableau de bord, `canicule` et
+  `temperature_max_c` dans la prévision ; `POST`/`GET /espaces-verts/{id}/simulation-conversion` (besoin annuel
+  avant et après conversion vers prairie, massif sec ou arbustes paillés, coefficients WUCOLS, m³ et €/an ; ET0 des
+  bilans conservés si au moins 300 jours, sinon `et0_annuelle_defaut_mm`, défaut 750 mm/an). Front : champ
+  « Public sensible à la chaleur » des espaces et bandeau « Épisode de chaleur prévu » du tableau de bord.
 
 ### Modifié
 - Migration `0002_organisations` : « Organisation par défaut » pour les données existantes ; rôles

@@ -6,13 +6,17 @@ from sqlalchemy.orm import Session
 
 from api.deps.auth import exiger_role, get_current_user
 from api.deps.rate_limit import RateLimiter
+from api.v1.endpoints.meteo import get_meteo_service
 from application.dto.secheresse import EtatSecheresseDTO
+from application.use_cases.canicule import AVERTISSEMENT_INDISPONIBLE, canicule_des_espaces_sensibles, episode_dto
 from application.use_cases.generer_bilans_hydriques_journaliers import bornes_du_jour
 from application.use_cases.secheresse import actualiser_restrictions, etat_secheresse, registre_csv
 from config import settings
+from domain.logic.canicule import seuil_canicule
 from domain.logic.droits import ROLES_GESTION, ROLES_REGISTRE
 from domain.logic.secheresse import regles_depuis_parametres
 from domain.models import User
+from domain.ports.meteo import IMeteoService
 from domain.ports.vigieau import IVigieauService
 from infrastructure.database import get_db
 from infrastructure.repositories.espace_vert_repository_impl import EspaceVertRepositoryImpl
@@ -37,17 +41,29 @@ def get_vigieau_service() -> IVigieauService:
     return VigieauService()
 
 
-def _etat(db: Session, user: User) -> EtatSecheresseDTO:
+def _etat(db: Session, user: User, meteo: IMeteoService) -> EtatSecheresseDTO:
     espaces = EspaceVertRepositoryImpl(db).list_par_organisation(user.organisation_id)
-    return etat_secheresse(espaces, RestrictionSecheresseRepositoryImpl(db),
-                           regles_depuis_parametres(user.organisation.parametres), settings.fuseau)
+    aujourd_hui = datetime.now(settings.fuseau).date()
+    # Priorités canicule : prévision lue pour les seuls espaces fréquentés par un public sensible
+    vigilances, indisponible = canicule_des_espaces_sensibles(espaces, meteo, aujourd_hui,
+                                                               seuil_canicule(user.organisation.parametres))
+    etat = etat_secheresse(espaces, RestrictionSecheresseRepositoryImpl(db),
+                           regles_depuis_parametres(user.organisation.parametres), settings.fuseau,
+                           vigilances=vigilances, avertissement_canicule=AVERTISSEMENT_INDISPONIBLE if indisponible
+                           else None)
+    return etat.model_copy(update={"canicule": episode_dto(espaces, vigilances, aujourd_hui)})
 
 
 @router.get("/etat", response_model=EtatSecheresseDTO)
-def lire_etat(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def lire_etat(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    meteo: IMeteoService = Depends(get_meteo_service),
+):
     """Niveau VigiEau du jour de chaque espace (relevé chaque jour par le worker) et synthèse.
-    Espaces triés par priorité d'arrosage : jeunes plantations, arbres, massifs, puis le reste."""
-    return _etat(db, current_user)
+    Espaces triés par priorité d'arrosage : en vigilance canicule, les espaces fréquentés par un public sensible,
+    puis jeunes plantations, arbres, massifs et le reste."""
+    return _etat(db, current_user, meteo)
 
 
 @router.post("/actualiser", response_model=EtatSecheresseDTO)
@@ -55,6 +71,7 @@ def actualiser(
     current_user: User = Depends(exiger_role(*ROLES_GESTION)),
     db: Session = Depends(get_db),
     vigieau: IVigieauService = Depends(get_vigieau_service),
+    meteo: IMeteoService = Depends(get_meteo_service),
 ):
     """Relève tout de suite le niveau du jour de chaque espace (cache VigiEau par point et par jour).
     Cinq actualisations par organisation et par tranche de dix minutes au plus (429 au-delà) ; appels
@@ -66,7 +83,7 @@ def actualiser(
                             maintenant.astimezone(settings.fuseau).date(), maintenant,
                             liberer=db.commit, budget_s=BUDGET_ACTUALISATION_S)
     db.commit()
-    return _etat(db, current_user)
+    return _etat(db, current_user, meteo)
 
 
 @router.get("/registre", response_class=Response,

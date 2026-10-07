@@ -55,6 +55,9 @@ class FausseMeteo(IMeteoService):
         self.prevision_disponible = True
         self.aujourd_hui: date | None = None   # jour de départ de la prévision (sinon : aujourd'hui, Europe/Paris)
         self.appels_prevision: list[tuple[float, float]] = []
+        # Température maximale prévue : par décalage (sinon None, inconnue) ; par point, prioritaire
+        self.temperatures_max: dict[int, float] = {}
+        self.temperatures_max_par_point: dict[tuple[float, float], dict[int, float]] = {}
 
     def recuperer_conditions_actuelles(self, latitude, longitude, maintenant: datetime) -> ConditionsMeteo:
         self.appels += 1
@@ -83,9 +86,10 @@ class FausseMeteo(IMeteoService):
             raise MeteoIndisponibleError("indisponible")
         from config import settings
         debut = self.aujourd_hui or datetime.now(settings.fuseau).date()
+        temperatures = self.temperatures_max_par_point.get((latitude, longitude), self.temperatures_max)
         return [
             PrevisionJournaliere(debut + timedelta(days=i), *self.prevision.get(i, (self.et0, 0.0, 0.0)),
-                                 source="test-prevision")
+                                 source="test-prevision", temperature_max_c=temperatures.get(i))
             for i in range(8)
         ]
 

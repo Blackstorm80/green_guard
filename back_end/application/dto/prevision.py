@@ -2,6 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict
 
+from application.dto.canicule import CaniculeEspaceDTO
 from application.dto.capteurs import DecisionDTO
 
 
@@ -20,6 +21,7 @@ class JourPrevisionDTO(BaseModel):
     pluie_acquise: bool
     indicatif: bool        # au-delà de J+3 : hors horizon de décision
     issu_du_bilan: bool    # J repris du bilan du jour
+    temperature_max_c: float | None = None   # température maximale prévue (°C)
 
 
 class PrevisionDTO(BaseModel):
@@ -33,3 +35,5 @@ class PrevisionDTO(BaseModel):
     decision: DecisionDTO
     avertissement: str
     source_meteo: str | None = None
+    # Vigilance canicule au point de l'espace (J..J+2) ; null sans chaleur prévue au seuil de l'organisation
+    canicule: CaniculeEspaceDTO | None = None

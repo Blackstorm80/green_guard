@@ -38,6 +38,8 @@ CACHE_MAX_ENTREES = 1000
 # Bornes de plausibilité des cumuls journaliers prévus : au-delà, la réponse est jugée inexploitable
 ET0_MAX_MM = 30.0
 PLUIE_MAX_MM = 1000.0
+# Température maximale plausible (°C) : au-delà, valeur ignorée (donnée secondaire, vigilance canicule)
+TEMPERATURE_MIN_C, TEMPERATURE_MAX_C = -60.0, 60.0
 
 # Clé : point arrondi (conditions du jour), point arrondi + plage de dates (série passée),
 # ou point arrondi + "prevision" + jour métier (une prévision mise en cache la veille ne couvre
@@ -88,6 +90,16 @@ def _nombre(valeur, minimum: float, maximum: float) -> float | None:
     if not math.isfinite(valeur) or not minimum <= valeur <= maximum:
         raise ValueError(f"valeur hors bornes : {valeur!r}")
     return valeur
+
+
+def _temperature(valeur) -> float | None:
+    """Température maximale prévue : une valeur absente ou aberrante est ignorée (None) au lieu de rendre toute la
+    prévision inexploitable ; seule la vigilance canicule en dépend, pas la décision d'arrosage."""
+    try:
+        return _nombre(valeur, TEMPERATURE_MIN_C, TEMPERATURE_MAX_C)
+    except ValueError:
+        logger.warning("Température maximale prévue ignorée : %r", valeur)
+        return None
 
 
 def _avec_cache(cle: tuple, charger, memoriser_echec: bool = False):
@@ -168,7 +180,7 @@ class OpenMeteoService(IMeteoService):
         data = self._get({
             "latitude": latitude,
             "longitude": longitude,
-            "daily": "et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max",
+            "daily": "et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,temperature_2m_max",
             "forecast_days": JOURS_PREVISION,
             "timezone": self.fuseau_horaire,
         })
@@ -178,12 +190,16 @@ class OpenMeteoService(IMeteoService):
             et0 = daily.get("et0_fao_evapotranspiration") or [None] * len(jours)
             pluie = daily.get("precipitation_sum") or [None] * len(jours)
             probabilite = daily.get("precipitation_probability_max") or [None] * len(jours)
+            temperature = daily.get("temperature_2m_max") or [None] * len(jours)
+            if not isinstance(temperature, list):
+                temperature = [None] * len(jours)
             return [
                 PrevisionJournaliere(
                     jour=j, et0_mm=_nombre(e, 0.0, ET0_MAX_MM), pluie_mm=_nombre(p, 0.0, PLUIE_MAX_MM) or 0.0,
-                    probabilite_pluie_pct=_nombre(pp, 0.0, 100.0), source=SOURCE,
+                    probabilite_pluie_pct=_nombre(pp, 0.0, 100.0), source=SOURCE, temperature_max_c=_temperature(t),
                 )
-                for j, e, p, pp in zip(jours, et0, pluie, probabilite, strict=False)
+                for j, e, p, pp, t in zip(jours, et0, pluie, probabilite,
+                                          temperature + [None] * (len(jours) - len(temperature)), strict=False)
             ]
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             logger.warning("Prévision Open-Meteo illisible (%s, %s) : %s", latitude, longitude, exc)

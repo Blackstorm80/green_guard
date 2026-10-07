@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from application.dto.canicule import EpisodeChaleurDTO
+
 
 class PointDTO(BaseModel):
     latitude: float
@@ -26,7 +28,8 @@ class ArretTourneeDTO(BaseModel):
     date_limite: date | None = None
     criticite: int                  # 0 critique aujourd'hui, 1 à arroser aujourd'hui, 2 demain au plus tard
     criticite_libelle: str
-    priorite_secheresse: int        # 1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres
+    # 0 public sensible en canicule, 1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres
+    priorite_secheresse: int
     priorite_libelle: str
     niveau_secheresse: str
     plage_interdite: str | None = None   # « 11:00–18:00 » : arroser en dehors
@@ -35,6 +38,10 @@ class ArretTourneeDTO(BaseModel):
     depasse_citerne: bool = False
     pleins_necessaires: int | None = None
     deja_arrose_aujourd_hui_l: float | None = None   # arrosages déjà réalisés aujourd'hui sur l'espace
+    sensibilite: str = "aucune"          # public sensible à la chaleur (école, crèche, EHPAD, hôpital, autre)
+    sensibilite_libelle: str = "Aucune"
+    prioritaire_canicule: bool = False   # public sensible et chaleur prévue (J..J+2) : servi en premier
+    temperature_max_c: float | None = None   # maximum prévu sur J..J+2 au point de l'arrêt, s'il atteint le seuil
 
 
 class RotationDTO(BaseModel):
@@ -73,3 +80,5 @@ class TourneeDTO(BaseModel):
     faits: list[ArrosageFaitDTO]              # arrosages déjà réalisés aujourd'hui
     avertissements: list[str]
     methode: str
+    # Épisode de chaleur prévu (J..J+2) et espaces fréquentés par un public sensible concernés
+    canicule: EpisodeChaleurDTO | None = None

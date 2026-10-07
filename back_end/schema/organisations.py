@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from domain.logic.canicule import erreurs_parametres_canicule
+from domain.logic.conversion import erreurs_parametres_conversion
 from domain.logic.tournees import erreurs_parametres_tournee
 from schema.utilisateurs import LONGUEUR_MIN_MOT_DE_PASSE
 
@@ -32,8 +34,10 @@ class OrganisationUpdate(BaseModel):
     def _taille_bornee(cls, valeur: dict | None) -> dict | None:
         if valeur is not None and len(json.dumps(valeur)) > TAILLE_MAX_PARAMETRES:
             raise ValueError(f"paramètres trop volumineux (maximum {TAILLE_MAX_PARAMETRES} caractères)")
-        # Tournée d'arrosage : dépôt (depot_lat, depot_lon) et capacité de la tonne à eau (capacite_citerne_l)
-        erreurs = erreurs_parametres_tournee(valeur or {})
+        # Tournée d'arrosage : dépôt (depot_lat, depot_lon) et capacité de la tonne à eau (capacite_citerne_l) ;
+        # seuil de vigilance canicule (seuil_canicule_c) ; ET0 annuelle par défaut du simulateur de conversion
+        erreurs = [*erreurs_parametres_tournee(valeur or {}), *erreurs_parametres_canicule(valeur or {}),
+                   *erreurs_parametres_conversion(valeur or {})]
         if erreurs:
             raise ValueError(" ; ".join(erreurs))
         return valeur

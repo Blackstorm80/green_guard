@@ -17,6 +17,7 @@ from application.use_cases.generer_bilans_hydriques_journaliers import bornes_du
 from application.use_cases.secheresse import restrictions_en_vigueur
 from application.use_cases.tournees import tournee_du_jour
 from config import settings
+from domain.logic.canicule import seuil_canicule
 from domain.logic.droits import ROLES_INTERVENTION
 from domain.logic.prevision import formater_jour
 from domain.logic.secheresse import regles_depuis_parametres
@@ -53,7 +54,8 @@ def lire_tournee_du_jour(
     meteo: IMeteoService = Depends(get_meteo_service),
 ):
     """Espaces à arroser aujourd'hui, avec leur dose en litres, répartis en rotations de citerne et ordonnés par
-    plus proche voisin depuis le dépôt (organisations.parametres depot_lat, depot_lon)."""
+    plus proche voisin depuis le dépôt (organisations.parametres depot_lat, depot_lon). En vigilance canicule,
+    les espaces fréquentés par un public sensible passent en tête (organisations.parametres seuil_canicule_c)."""
     aujourd_hui = datetime.now(settings.fuseau).date()
     organisation_id = current_user.organisation_id
     espaces = EspaceVertRepositoryImpl(db).list_resume_par_organisation(organisation_id)
@@ -68,7 +70,7 @@ def lire_tournee_du_jour(
         regles=regles_depuis_parametres(current_user.organisation.parametres), restrictions=restrictions,
         parametres=parametres,
         arrosages_du_jour=InterventionRepositoryImpl(db).arrosages_realises(organisation_id, debut, fin),
-        fuseau=settings.fuseau,
+        fuseau=settings.fuseau, seuil_canicule_c=seuil_canicule(current_user.organisation.parametres),
     )
 
 

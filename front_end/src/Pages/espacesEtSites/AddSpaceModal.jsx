@@ -3,13 +3,13 @@ import { api } from "../../services/api";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { Alert } from "../../components/ui/Card";
-import { Champ, ChoixSourceEau, Choix } from "./champsEspace";
+import { Champ, ChoixSensibilite, ChoixSourceEau, Choix } from "./champsEspace";
 import { aujourdhuiSaisie, nombreOuVide, TYPES_ESPACE, TYPES_SOL } from "../../lib/referentiels";
 
 const INITIAL = {
   nom: "", type_espace: "Parc", ville: "", latitude: "", longitude: "",
   surface_m2: "", type_sol: "Argileux", ph_actuel: "7", profondeur_racinaire: "", reserve_utile_max: "",
-  coefficient_cultural: "0.8", source_eau: "reseau", date_plantation: "",
+  coefficient_cultural: "0.8", source_eau: "reseau", date_plantation: "", sensibilite: "aucune",
 };
 
 export default function AddSpaceModal({ onClose, onSuccess }) {
@@ -38,6 +38,7 @@ export default function AddSpaceModal({ onClose, onSuccess }) {
         reserve_utile_max: nombreOuVide(valeurs.reserve_utile_max),
         coefficient_cultural: nombreOuVide(valeurs.coefficient_cultural),
         source_eau: valeurs.source_eau,
+        sensibilite: valeurs.sensibilite,
         date_plantation: valeurs.date_plantation || undefined,
       });
       onSuccess();
@@ -75,8 +76,9 @@ export default function AddSpaceModal({ onClose, onSuccess }) {
         </fieldset>
 
         <fieldset className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <legend className="mb-3 text-sm font-bold uppercase tracking-wide text-fg-muted">Sécheresse</legend>
+          <legend className="mb-3 text-sm font-bold uppercase tracking-wide text-fg-muted">Sécheresse et canicule</legend>
           <ChoixSourceEau {...lie} />
+          <ChoixSensibilite {...lie} />
           <Champ {...lie} nom="date_plantation" label="Date de plantation" type="date" max={aujourdhuiSaisie()}
                  aide="Facultatif : une jeune plantation (moins de 2 ans par défaut) peut bénéficier d'une dérogation." />
         </fieldset>

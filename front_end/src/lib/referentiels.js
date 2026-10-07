@@ -55,6 +55,16 @@ export const SOURCES_EAU = {
   recuperation: "Eau de récupération",
 };
 
+// Public sensible à la chaleur qui fréquente l'espace : priorité d'arrosage en cas d'épisode de chaleur prévu
+export const SENSIBILITES = {
+  aucune: "Aucun public sensible",
+  ecole: "École",
+  creche: "Crèche",
+  ehpad: "EHPAD",
+  hopital: "Hôpital",
+  autre: "Autre public sensible",
+};
+
 /** Message d'un refus d'arrosage par l'arrêté sécheresse (409), sinon le message d'origine. */
 export const messageArrosage = (err) =>
   err?.status === 409 ? `Arrosage refusé (arrêté sécheresse). ${err.message}` : err?.message;

@@ -288,7 +288,8 @@ def test_prevision_open_meteo_parametres_et_lecture(monkeypatch):
     monkeypatch.setattr(meteo_open_meteo.requests, "get", faux_get)
     service = OpenMeteoService()
     jours = service.recuperer_prevision_journaliere(45.76, 4.83)
-    assert appels[0]["daily"] == "et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max"
+    assert appels[0]["daily"] == ("et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,"
+                                  "temperature_2m_max")
     assert appels[0]["forecast_days"] == 8                                  # J (aujourd'hui) puis J+1..J+7
     assert appels[0]["timezone"] == "Europe/Paris"
     assert [(j.jour, j.et0_mm, j.pluie_mm, j.probabilite_pluie_pct) for j in jours[:2]] == [

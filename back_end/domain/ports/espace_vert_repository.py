@@ -21,6 +21,8 @@ class EspaceResume:
     # Plantation encore en place la plus récente (dérogation si date_plantation est vide) ; commune
     date_derniere_plantation: date | None = None
     ville: str | None = None
+    # Public sensible à la chaleur (priorités canicule)
+    sensibilite: str = "aucune"
 
 
 class IEspaceVertRepository(ABC):
