@@ -45,6 +45,7 @@ const Breadcrumbs = () => {
     // Mappage des noms statiques
     const breadcrumbNameMap = {
         'dashboard': 'Tableau de bord',
+        'alertes': "Centre d'alertes",
         'espaces': 'Espaces et zones',
         'catalogues': 'Catalogue',
         'rapports': 'Rapports',

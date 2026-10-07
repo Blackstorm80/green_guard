@@ -144,9 +144,24 @@ export const api = {
   getReglesSecheresse: (signal) => request("/organisations/moi/secheresse", { signal }),
   updateReglesSecheresse: (regles) => request("/organisations/moi/secheresse", { method: "PUT", body: regles }),
 
-  // --- NOTIFICATIONS ---
-  getNotifications: (signal) => request("/notifications/", { signal }),
+  // --- NOTIFICATIONS (alertes actionnables) ---
+  // Chaque notification porte espace_nom, zone (regroupement), action_possible (« planifier_arrosage », « voir »
+  // ou null), arrosage_en_attente et reporte_jusqu_au. Les alertes reportées sont omises sauf `reportees: true`.
+  getNotifications: (signal, { reportees = false } = {}) =>
+    request(`/notifications/${query({ reportees: reportees || undefined })}`, { signal }),
   markNotificationAsRead: (id) => request(`/notifications/${id}/mark-as-read`, { method: "POST" }),
+  toutMarquerLu: () => request("/notifications/tout-marquer-lu", { method: "POST" }),
+  // Crée l'arrosage planifié avec la dose recommandée (technicien et plus) : { intervention, notification } ;
+  // 409 (motif dans le message) si l'action n'est plus proposée ou si l'arrêté sécheresse l'interdit
+  planifierDepuisNotification: (id) => request(`/notifications/${id}/planifier`, { method: "POST" }),
+  // Masque l'alerte 24 h (et les autres alertes d'arrosage du même espace) : { notification, reportees }
+  reporterNotification: (id) => request(`/notifications/${id}/reporter`, { method: "POST" }),
+
+  // --- PRÉFÉRENCES PERSONNELLES ---
+  updatePreferences: (preferences) => request("/users/me/preferences", { method: "PUT", body: preferences }),
+  // Lien de désabonnement d'un e-mail (sans session) : le jeton signé tient lieu d'autorisation
+  seDesabonner: (jeton) =>
+    request("/notifications/desabonnement", { method: "POST", body: { jeton }, signalerExpiration: false }),
 
   // --- CATALOGUES ---
   getCataloguePlantes: (signal) => request("/catalogue/plantes", { signal }),

@@ -26,6 +26,7 @@ from application.use_cases.secheresse import actualiser_restrictions, evaluer_es
 from config import settings
 from domain.logic.arrosage import formuler_dose
 from domain.logic.droits import ROLES_INTERVENTION
+from domain.logic.notifications import ARROSAGE_A_PREVOIR, STRESS_HYDRIQUE, TYPES_ARROSAGE
 from domain.logic.prevision import ARROSER, PrevisionImpossibleError, formater_jour
 from domain.logic.secheresse import LIBELLES_NIVEAU, EvaluationArrosage, appliquer_restriction, regles_depuis_parametres
 from domain.models import Mesure, Notification, Organisation, RestrictionSecheresse, User
@@ -35,6 +36,7 @@ from infrastructure.database import SessionLocal
 from infrastructure.repositories.action_irrigation_repository_impl import ActionIrrigationRepositoryImpl
 from infrastructure.repositories.bilan_hydrique_repository_impl import BilanHydriqueRepositoryImpl
 from infrastructure.repositories.espace_vert_repository_impl import EspaceVertRepositoryImpl
+from infrastructure.repositories.notification_repository_impl import NotificationRepositoryImpl
 from infrastructure.repositories.restriction_secheresse_repository_impl import RestrictionSecheresseRepositoryImpl
 from infrastructure.rls import CLE_ORGANISATION, contournement_rls, definir_organisation
 from infrastructure.services.meteo_open_meteo import OpenMeteoService
@@ -43,7 +45,7 @@ from infrastructure.services.vigieau import VigieauService
 logger = logging.getLogger(__name__)
 
 INTERVALLE_MINUTES = 60
-TYPE_ARROSAGE_A_PREVOIR = "arrosage_a_prevoir"
+TYPE_ARROSAGE_A_PREVOIR = ARROSAGE_A_PREVOIR
 # Durée maximale des appels VigiEau par organisation et par passage : les espaces restants le sont au suivant
 BUDGET_RELEVE_VIGIEAU_S = 300
 
@@ -55,8 +57,18 @@ def _destinataires(db: Session, organisation_id: int) -> list[int]:
     ).order_by(User.id)]
 
 
+def _creer_alertes(db: Session, type_alerte: str, message: str, espace_id: int, user_ids: list[int],
+                   maintenant: datetime | None) -> None:
+    """Alertes du jour ; un membre qui a reporté une alerte de cet espace (« Reporter 24 h ») reçoit la nouvelle
+    déjà reportée jusqu'à la même échéance : elle ne réapparaît pas avant la fin des 24 h demandées."""
+    reports = NotificationRepositoryImpl(db).reports_en_cours(user_ids, espace_id, TYPES_ARROSAGE,
+                                                              maintenant or datetime.now(UTC))
+    db.add_all(Notification(user_id=user_id, type=type_alerte, message=message, espace_id=espace_id,
+                            reporte_jusqu_au=reports.get(user_id)) for user_id in user_ids)
+
+
 def _notifier_stress_critique(db: Session, resultat, destinataires: list[int], debut_journee: datetime,
-                              evaluation: EvaluationArrosage | None = None) -> int:
+                              evaluation: EvaluationArrosage | None = None, maintenant: datetime | None = None) -> int:
     """Une notification par espace critique, par destinataire et par jour (pas de rappel horaire).
     Sous interdiction sécheresse totale, le message ne recommande pas l'arrosage."""
     if resultat.bilan.statut_hydrique != "Critique":
@@ -66,18 +78,18 @@ def _notifier_stress_critique(db: Session, resultat, destinataires: list[int], d
         message = (f"Stress hydrique critique sur « {resultat.espace.nom} » : arrosage interdit "
                    f"({LIBELLES_NIVEAU[evaluation.niveau]}, arrêté sécheresse), sauf dérogation.")
     deja = {id_ for (id_,) in db.query(Notification.user_id).filter(
-        Notification.user_id.in_(destinataires), Notification.type == "stress_hydrique",
+        Notification.user_id.in_(destinataires), Notification.type == STRESS_HYDRIQUE,
         Notification.message == message, Notification.cree_le >= debut_journee,
     )}
     nouveaux = [user_id for user_id in destinataires if user_id not in deja]
-    db.add_all(Notification(user_id=user_id, type="stress_hydrique", message=message,
-                            espace_id=resultat.espace.id) for user_id in nouveaux)
+    _creer_alertes(db, STRESS_HYDRIQUE, message, resultat.espace.id, nouveaux, maintenant)
     return len(nouveaux)
 
 
 def _notifier_arrosage_a_prevoir(db: Session, resultat, destinataires: list[int], meteo_service: IMeteoService,
                                  aujourd_hui: date, debut_journee: datetime,
-                                 evaluation: EvaluationArrosage | None = None) -> int:
+                                 evaluation: EvaluationArrosage | None = None,
+                                 maintenant: datetime | None = None) -> int:
     """Une notification par espace, par destinataire et par jour quand la prévision conclut « arroser ».
 
     Un espace déjà critique a reçu l'alerte de stress : pas de second message pour la même action.
@@ -110,8 +122,7 @@ def _notifier_arrosage_a_prevoir(db: Session, resultat, destinataires: list[int]
     if conseil:
         message += f" {conseil}"
     nouveaux = [user_id for user_id in destinataires if user_id not in deja]
-    db.add_all(Notification(user_id=user_id, type=TYPE_ARROSAGE_A_PREVOIR, message=message,
-                            espace_id=resultat.espace.id) for user_id in nouveaux)
+    _creer_alertes(db, TYPE_ARROSAGE_A_PREVOIR, message, resultat.espace.id, nouveaux, maintenant)
     return len(nouveaux)
 
 
@@ -163,9 +174,10 @@ def _mettre_a_jour_organisation(db: Session, organisation_id: int, meteo_service
             timestamp=maintenant,
         ))
         evaluation = evaluer_espace(resultat.espace, restrictions.get(resultat.espace.id), regles, aujourd_hui)
-        notifications += _notifier_stress_critique(db, resultat, destinataires, debut_journee, evaluation)
+        notifications += _notifier_stress_critique(db, resultat, destinataires, debut_journee, evaluation,
+                                                   maintenant)
         notifications += _notifier_arrosage_a_prevoir(db, resultat, destinataires, meteo_service, aujourd_hui,
-                                                      debut_journee, evaluation)
+                                                      debut_journee, evaluation, maintenant)
     db.commit()
     return len(rapport.traites), len(rapport.ignores), notifications
 

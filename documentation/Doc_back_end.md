@@ -31,18 +31,21 @@ back_end/
 │   └── v1/endpoints/            # Une ressource par fichier
 ├── application/use_cases/       # capteurs, interventions, zones, météo, végétal, bilans journaliers (génération,
 │                                # rattrapage), bilans hydriques (historique, diagnostic expliqué), prévision, organisations,
-│                                # sécheresse, plantations, tournées
+│                                # sécheresse, plantations, tournées, notifications (alertes actionnables), point du matin
 ├── domain/logic/                # fao56 (moteur hydrique), bilan_hydrique, prevision (7 jours, décision), stress_sanitaire,
 │                                # arrosage, bilan_carbone, clustering,
 │                                # droits (rôles → permissions), organisations (slug, nom par défaut), secheresse,
-│                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin)
+│                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin),
+│                                # notifications (action proposée, zone, report), point_du_matin (rédaction de l'e-mail)
 ├── infrastructure/
 │   ├── database.py              # Moteur SQLAlchemy, convention de nommage des contraintes
 │   ├── rls.py                   # Contexte d'organisation des transactions PostgreSQL (Row Level Security)
 │   ├── jobs/mise_a_jour_capteurs.py   # niveau VigiEau du jour, bilans du jour, mesures, alertes (stress critique, arrosage à prévoir)
+│   ├── jobs/point_du_matin.py   # point du matin par e-mail aux abonnés (chaque jour) ; jobs/planification.py : horaires
 │   ├── repositories/            # espaces verts, bilans hydriques, apports d'eau (arrosages), organisations et membres,
-│   │                            # restrictions sécheresse, plantations, interventions (arrosages réalisés)
-│   └── services/                # Open-Meteo (conditions, série passée, prévision ; cache par point), VigiEau (niveau sécheresse ; cache par point et par jour), lecture capteurs groupée
+│   │                            # restrictions sécheresse, plantations, interventions (arrosages réalisés, en attente), notifications
+│   └── services/                # Open-Meteo (conditions, série passée, prévision ; cache par point), VigiEau (niveau sécheresse ; cache par point et par jour), lecture capteurs groupée,
+│                                # courriel (SMTP), jeton de désabonnement (JWT signé)
 ├── alembic/                     # Migrations : seule source du schéma
 ├── scripts/load/taxonomy.py     # Chargement du catalogue iNaturalist
 └── tests/                       # pytest (SQLite par défaut, PostgreSQL via TEST_DATABASE_URL)
@@ -56,7 +59,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | Préfixe | Lecture | Écriture | Contenu |
 |---|---|---|---|
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
-| `/users` | connecté | — | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`), `GET /me/notifications` (`espace_id` : espace concerné par une alerte, ou `null`) |
+| `/users` | connecté | connecté (soi-même) | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`, `point_du_matin`), `PUT /me/preferences` (`point_du_matin` : point du matin par e-mail, tous les rôles ; `null` ou absent : inchangé), `GET /me/notifications?limit=10` (mêmes champs que `GET /notifications/`) |
 | `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; la clé `secheresse` y est ignorée ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
 | `/espaces-verts` | connecté | gestionnaire | CRUD complet (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
@@ -66,7 +69,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage), `date_calcul`, météo extérieure) |
 | `/interventions` | connecté | technicien (création, suivi) ; gestionnaire (suppression) | `GET /urgent`, CRUD ; un arrosage terminé avec un volume est compté dans le bilan (`arrosage_compte_mm` en lecture, § 4) ; un arrosage interdit par l'arrêté sécheresse est refusé (**409**, motif dans `detail`), sinon son registre est figé (`realisee_par`, `secheresse_*`, `avertissement_secheresse`) |
 | `/secheresse` | connecté | voir colonne Contenu | `GET /etat` (tout membre : niveau VigiEau du jour par espace, par priorité d'arrosage, et synthèse) ; `POST /actualiser` (gestionnaire, admin : relevé immédiat) ; `GET /registre?du&au` (CSV ; gestionnaire, admin **et lecteur**, technicien exclu ; dates de 2000-01-01 à 2100-12-31, 3 ans au plus) |
-| `/notifications` | connecté (les siennes) | connecté (les siennes) | liste, `POST /{id}/mark-as-read` |
+| `/notifications` | connecté (les siennes) | connecté (les siennes) ; planifier : technicien | `GET /?reportees=false&limite=200` (les plus récentes d'abord : `espace_id`, `espace_nom`, `zone` de regroupement, `action_possible` `planifier_arrosage`/`voir`/`null`, `arrosage_en_attente`, `reporte_jusqu_au`, `is_read`, `created_at` ; alertes reportées omises sauf `reportees=true`) ; `POST /{id}/mark-as-read` ; `POST /tout-marquer-lu` (`{marquees}`) ; `POST /{id}/reporter` (masque 24 h, `{notification, reportees}`) ; `POST /{id}/planifier` (technicien, 201 : `{intervention, notification}` ; 409 si l'action n'est plus proposée ou si l'arrêté l'interdit, motif dans `detail`) ; `POST /desabonnement` (**public**, `{jeton}` du lien de l'e-mail, 400 si invalide ou expiré, 20 essais par IP et par 10 min) ; § 4 |
 | `/catalogue` | connecté | — | `GET /plantes`, `GET /auxiliaires` (pagination `offset`/`limit`) |
 | `/meteo` | connecté | — | `GET /actuelle?lat&lon`, `GET /{ville}` |
 | `/vegetal` | gestionnaire | — | `GET /etat-global`, `GET /impact-carbone` (patrimoine de l'organisation) |
@@ -469,6 +472,51 @@ registre prêt pour un contrôle.
 l'année (× 365). `GET /vegetal/impact-carbone` renvoie `estimation_grossiere: true` et `methode`
 (texte court à afficher avec le chiffre) ; totaux et détail par zone portent sur la même période.
 
+### Alertes actionnables et point du matin par e-mail
+Alertes émises par le worker (`stress_hydrique`, `arrosage_a_prevoir`, une par espace, par destinataire et par jour)
+et rendues actionnables par `domain/logic/notifications.py` et `application/use_cases/notifications.py` :
+- **Zone de regroupement** (`zone`) : zone saisie sur l'espace, sinon sa zone intelligente ; `null` sans espace.
+- **Action proposée** (`action_possible`) : `planifier_arrosage` pour une alerte d'arrosage **émise aujourd'hui**, lue
+  par un technicien (ou plus), sur un espace où l'arrosage n'est pas interdit toute la journée (relevé VigiEau du
+  jour en base) et sans arrosage déjà planifié ou en cours (`arrosage_en_attente`, partagé par toute
+  l'organisation : un collègue l'a peut-être déjà planifié depuis sa propre alerte) ; `voir` sinon ; `null` sans
+  espace. Une alerte d'un jour passé ne propose plus de planifier : le worker réémet chaque jour celles qui restent
+  utiles.
+- **Planifier** : dose de la prévision à 7 jours corrigée par le mode sécheresse (dose à la date limite), sinon
+  dose du dernier bilan (réserve critique ou prévision indisponible) ; 409 « Plus d'arrosage à prévoir » si le
+  bilan et la prévision ne demandent plus d'eau. L'intervention `arrosage` / `planifiee` est créée par le même
+  chemin qu'un `POST /interventions/` (organisation, contrôle sécheresse, 409 si interdit) avec `volume_eau_l` =
+  litres de la dose (null sans surface), `planifiee_le` = date limite à 6 h (heure locale, hors plages
+  interdites ; null si cet instant est passé : « dans la journée ») et une description qui reprend la dose et la
+  plage à éviter. L'alerte est marquée lue.
+- **Reporter 24 h** : `reporte_jusqu_au` = maintenant + 24 h sur l'alerte et sur les autres alertes d'arrosage de
+  l'utilisateur pour le même espace ; les alertes de cet espace que le worker émet d'ici là naissent déjà
+  reportées jusqu'à la même échéance (sinon l'alerte du lendemain réapparaîtrait avant la fin des 24 h). Une
+  alerte reportée est masquée de `GET /notifications/` (et du compte des non lues côté front) jusqu'à l'échéance.
+- **Point du matin** (`infrastructure/jobs/point_du_matin.py`, tâche du worker chaque jour à `POINT_DU_MATIN_HEURE`,
+  7 h par défaut, fuseau `FUSEAU_HORAIRE`) : pour chaque organisation ayant au moins un abonné actif
+  (`users.point_du_matin`), la tournée du jour et l'état sécheresse sont calculés une fois
+  (`application/use_cases/point_du_matin.py`), puis chaque abonné reçoit un e-mail texte + HTML simple
+  (`domain/logic/point_du_matin.py`) : espaces à arroser aujourd'hui (critiques d'abord, litres, plage à éviter),
+  nombre à arroser demain, arrosages interdits par l'arrêté, niveau sécheresse le plus élevé, lien vers
+  l'application (`APP_URL`) et lien de désabonnement (en-tête `List-Unsubscribe` aussi). Aucune donnée personnelle
+  (ni nom ni adresse), saisies échappées dans le HTML, listes limitées à 15 lignes. Un abonné n'est servi qu'une
+  fois par jour (`users.point_du_matin_envoye_le`) ; sans SMTP configuré rien n'est marqué envoyé ; sans
+  `APP_URL` ni `FRONTEND_URL`, rien n'est envoyé (avertissement journalisé). Démarré après l'heure prévue mais
+  avant midi, le worker rattrape le point du jour. Une organisation en échec n'empêche pas les autres.
+- **Désabonnement** : jeton JWT HS256 signé par `SECRET_KEY` (`infrastructure/services/jeton_desabonnement.py`),
+  type `desabonnement`, porte seulement l'identifiant du compte, valable un an ; il n'ouvre aucune session (et un
+  jeton de session n'est pas accepté comme jeton de désabonnement). Le lien mène à la page `/desabonnement` du
+  front, qui n'appelle `POST /notifications/desabonnement` qu'au clic (les analyseurs de liens des messageries ne
+  désabonnent personne).
+- **Envoi** : `infrastructure/services/courriel.py` (`smtplib`, STARTTLS, SSL implicite ou relais local sans
+  chiffrement ; délai `SMTP_TIMEOUT_S` ; serveur fixé par l'exploitant). Sans `SMTP_HOST`, destinataire (masqué)
+  et sujet sont journalisés, le corps en `DEBUG` seulement ; un échec est journalisé et n'interrompt jamais
+  l'appelant. En-têtes nettoyés des sauts de ligne (pas d'injection), `Auto-Submitted: auto-generated`. Service
+  partagé avec les e-mails du compte (lot Confiance).
+- Migration `f01_alertes_point_du_matin` : `notifications.reporte_jusqu_au`, `users.point_du_matin` (faux pour
+  tous les comptes existants : l'abonnement n'est jamais présumé), `users.point_du_matin_envoye_le`.
+
 ### Zones intelligentes
 `domain/logic/clustering.py` : K-Means sur les coordonnées projetées en km. Nombre de zones
 dans `clustering_configs.n_clusters` (configuration de l'organisation, sinon celle de l'instance,
@@ -493,13 +541,21 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 | `HSTS` | `false` | À activer derrière HTTPS |
 | `VIGIEAU_URL` | `https://api.vigieau.gouv.fr/api/zones` | Mode sécheresse : point d'entrée VigiEau (https obligatoire) |
 | `VIGIEAU_TIMEOUT_S` | `10` | Délai d'attente d'un appel VigiEau (0 à 60 s) |
+| `SMTP_HOST` | — | Serveur SMTP des e-mails ; vide : e-mails seulement journalisés |
+| `SMTP_PORT` / `SMTP_SECURITE` | `587` / `starttls` | `starttls` (587), `ssl` (465) ou `aucune` (relais local, Mailpit) |
+| `SMTP_UTILISATEUR` / `SMTP_MOT_DE_PASSE` | — | Authentification SMTP (facultative) |
+| `SMTP_EXPEDITEUR` | `GreenGuard <ne-pas-repondre@localhost>` | Adresse `From` |
+| `SMTP_TIMEOUT_S` | `10` | Délai d'attente SMTP (0 à 60 s) |
+| `APP_URL` | `FRONTEND_URL` | Adresse de l'application dans les e-mails (http ou https) |
+| `POINT_DU_MATIN_HEURE` | `7` | Heure d'envoi du point du matin (0 à 23, fuseau `FUSEAU_HORAIRE`) |
 
 ## 6. Exploitation
 
 - **Migrations** : `alembic upgrade head` (lancé automatiquement au démarrage du conteneur).
   Après toute modification de `domain/models.py` : `alembic revision --autogenerate -m "…"`,
   relire le fichier généré, puis vérifier `alembic check`.
-- **Worker** : un seul `python worker.py` (service `worker` de docker-compose).
+- **Worker** : un seul `python worker.py` (service `worker` de docker-compose) : bilan et alertes chaque heure,
+  point du matin chaque jour (`python -m infrastructure.jobs.point_du_matin` pour l'envoyer à la main).
 - **Catalogue** : `python -m scripts.load.taxonomy [--dry-run]` (idempotent).
 - **Comptes** : `python create_user.py --email … --password … [--organisation <slug>] [--nom-organisation …]
   [--role admin|gestionnaire|technicien|lecteur] [--superadmin]` (organisation `defaut` si non précisée,
@@ -516,6 +572,7 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 | 401 alors que l'utilisateur vient de se connecter | Cookie `Secure` sur une origine HTTP autre que localhost : `COOKIE_SECURE=false` en local |
 | 403 « protection CSRF » | Requête par cookie sans en-tête `X-Requested-With` |
 | 429 sur la connexion | Limitation de débit : attendre la durée de `Retry-After` |
+| Point du matin jamais reçu | `SMTP_HOST` vide (« SMTP non configuré » dans les journaux du worker), `APP_URL`/`FRONTEND_URL` absente, abonnement désactivé dans Paramètres, ou déjà envoyé ce jour-là |
 | Tableau de bord « En attente » | Aucun passage du worker encore : `python -m infrastructure.jobs.mise_a_jour_capteurs` |
 | Décision de prévision absente du tableau de bord | Pas encore de bilan FAO-56 du jour ou de la veille, ou Open-Meteo injoignable (échec mémorisé 60 s) |
 | `Can't locate revision ab36bd25cc59` | Base créée avant la migration v1 : recréer la base de développement |

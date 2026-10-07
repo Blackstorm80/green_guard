@@ -130,6 +130,35 @@ n'est utilisée que si son écran est livré (`PAGES.*.disponible`) : d'ici les 
 ils existent, puis Espaces et Rapports) : jamais de lien vers une page introuvable. La page introuvable
 renvoie vers « / » (« Retour à l'accueil »), donc vers l'accueil du rôle.
 
+### Centre d'alertes (`/alertes`) et point du matin
+
+Source : `GET /notifications/` (relu chaque minute et au retour sur l'onglet ; `?reportees=true` quand « Afficher
+les alertes reportées » est cochée). Page chargée à la demande (`React.lazy`), entrée « Alertes » du menu, lien
+« Ouvrir le centre d'alertes » en bas de la cloche (qui gagne « Tout marquer comme lu »). Regroupement par
+`src/lib/alertes.js` (tests `npm run test:unitaires`) : une carte (région nommée par son `h2`, « Nord (2 alertes,
+1 non lue) ») par zone, ordre alphabétique, puis « Sans zone », puis « Informations générales » (alertes sans
+espace) ; dans un groupe, les plus récentes d'abord. Chaque alerte : badges (type « Réserve critique » `danger` /
+« Arrosage à prévoir » `alerte` / « Information » `neutre`, « Non lue », « Arrosage déjà planifié »,
+« Reportée jusqu'à … » qui avance avec `useHorloge`), message en gras tant qu'il n'est pas lu, lien vers le
+carnet de l'espace, ancienneté (`Horodatage` relatif). Actions, au nom accessible commençant par le texte
+visible : « Planifier l'arrosage : Square Gare » (seulement si `action_possible` vaut `planifier_arrosage` et que
+l'utilisateur a la permission `interventions`), « Reporter 24 h : … » (toute alerte d'espace non reportée),
+« Voir l'espace : … » (`action_possible` `voir`), « Marquer lue : … ». Boutons jamais désactivés pendant un envoi
+(`aria-busy`, second clic ignoré) ; le résultat (« Arrosage planifié pour « Square Gare » : 2 600 L, le 8 oct. à
+6 h 00. », refus 409 du serveur avec son motif) s'affiche dans une `Alert` (`status`, ou `alert` en erreur) qui
+reçoit le focus : l'alerte traitée peut quitter la liste sans perdre le focus. Après chaque action, l'événement
+`NOTIFICATIONS_MODIFIEES` fait relire la cloche de l'en-tête. États : chargement (`role="status"`), erreur
+(« Alertes indisponibles », dernière liste conservée), vide (« Aucune alerte à traiter pour le moment »).
+
+**Paramètres → Notifications par e-mail** : interrupteur natif (`<input type="checkbox" role="switch">`,
+libellé relié, aide reliée par `aria-describedby`) « Point du matin par e-mail », enregistré dès qu'il change
+(`PUT /users/me/preferences`), jamais désactivé pendant l'enregistrement ; confirmation ou erreur dans une région
+`aria-live` ; en cas d'échec, l'interrupteur revient à l'état enregistré.
+
+**Désabonnement** (`/desabonnement?jeton=…`, page publique au gabarit des pages de connexion) : le jeton est lu
+puis retiré de la barre d'adresse ; le désabonnement n'a lieu qu'au clic sur « Me désabonner du point du matin »
+(un analyseur de liens ne désabonne personne) ; lien incomplet, invalide ou expiré signalé en clair.
+
 ## 6. Heures, durées et fraîcheur des données
 
 Règle : **toute heure, date du jour ou durée relative affichée avance toute seule**, sans recharger la

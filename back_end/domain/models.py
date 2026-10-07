@@ -74,6 +74,10 @@ class User(Base):
     est_superadmin = Column(Boolean, nullable=False, default=False, server_default=false())
     is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     avatar_url = Column(String, nullable=True)
+    # Point du matin par e-mail (préférence personnelle, désactivée par défaut) et jour du dernier envoi
+    # (un seul envoi par jour, même si le worker redémarre après l'heure prévue)
+    point_du_matin = Column(Boolean, nullable=False, default=False, server_default=false())
+    point_du_matin_envoye_le = Column(Date, nullable=True)
 
     organisation = relationship("Organisation", back_populates="membres")
     notifications = relationship("Notification", back_populates="user", passive_deletes=True)
@@ -368,8 +372,11 @@ class Notification(Base):
     espace_id = Column(Integer, ForeignKey("espaces_verts.id", ondelete="SET NULL"), nullable=True, index=True)
     est_lue = Column(Boolean, nullable=False, default=False, server_default=false())
     cree_le = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # « Reporter 24 h » : masquée jusqu'à cet instant (les alertes du même espace émises entre-temps aussi)
+    reporte_jusqu_au = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="notifications")
+    espace = relationship("EspaceVert", viewonly=True)
 
 
 class ActionIrrigation(Base):

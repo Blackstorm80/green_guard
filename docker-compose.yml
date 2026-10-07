@@ -41,6 +41,16 @@ services:
       FUSEAU_HORAIRE: ${FUSEAU_HORAIRE:-Europe/Paris} # jour du bilan hydrique et de la météo journalière
       VIGIEAU_URL: ${VIGIEAU_URL:-https://api.vigieau.gouv.fr/api/zones}  # mode sécheresse (niveau par espace)
       VIGIEAU_TIMEOUT_S: ${VIGIEAU_TIMEOUT_S:-10}
+      # Point du matin par e-mail (worker) : sans SMTP_HOST, les e-mails sont seulement journalisés.
+      # Développement : SMTP_HOST=mailpit, SMTP_PORT=1025, SMTP_SECURITE=aucune et `--profile dev`.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITE: ${SMTP_SECURITE:-starttls}        # starttls (587), ssl (465), aucune (relais local)
+      SMTP_UTILISATEUR: ${SMTP_UTILISATEUR:-}
+      SMTP_MOT_DE_PASSE: ${SMTP_MOT_DE_PASSE:-}
+      SMTP_EXPEDITEUR: ${SMTP_EXPEDITEUR:-GreenGuard <ne-pas-repondre@localhost>}
+      APP_URL: ${APP_URL:-}                           # liens des e-mails ; défaut : FRONTEND_URL
+      POINT_DU_MATIN_HEURE: ${POINT_DU_MATIN_HEURE:-7}
       LOG_FORMAT: json
       ENABLE_SCHEDULER: "false"               # le job tourne dans le service worker (ADR-5)
     depends_on:
@@ -72,6 +82,15 @@ services:
       - "${FRONT_BIND:-127.0.0.1}:3000:80"
     depends_on:
       - backend
+
+  # Développement seulement (`docker compose --profile dev up`) : capte les e-mails envoyés par le worker et
+  # les affiche sur http://localhost:8025. SMTP sur le port 1025 du réseau interne (non publié).
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"   # interface web, accessible depuis le poste uniquement
 
 volumes:
   postgres_data:

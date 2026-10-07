@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 LONGUEUR_MIN_SECRET = 32
+SECURITES_SMTP = ("starttls", "ssl", "aucune")
 
 
 def _bool(nom: str, defaut: bool) -> bool:
@@ -55,6 +56,21 @@ class Settings:
     vigieau_url: str = field(default_factory=lambda: os.getenv("VIGIEAU_URL", "https://api.vigieau.gouv.fr/api/zones"))
     vigieau_timeout_s: float = field(default_factory=lambda: float(os.getenv("VIGIEAU_TIMEOUT_S", "10")))
 
+    # Envoi d'e-mails (point du matin) : sans SMTP_HOST, les messages sont seulement journalisés, jamais en échec.
+    # SMTP_SECURITE : starttls (port 587), ssl (port 465) ou aucune (relais local, Mailpit en développement).
+    smtp_host: str | None = field(default_factory=lambda: os.getenv("SMTP_HOST") or None)
+    smtp_port: int = field(default_factory=lambda: int(os.getenv("SMTP_PORT", "587")))
+    smtp_securite: str = field(default_factory=lambda: os.getenv("SMTP_SECURITE", "starttls").strip().lower())
+    smtp_utilisateur: str | None = field(default_factory=lambda: os.getenv("SMTP_UTILISATEUR") or None)
+    smtp_mot_de_passe: str | None = field(default_factory=lambda: os.getenv("SMTP_MOT_DE_PASSE") or None)
+    smtp_expediteur: str = field(default_factory=lambda: os.getenv(
+        "SMTP_EXPEDITEUR", "GreenGuard <ne-pas-repondre@localhost>"))
+    smtp_timeout_s: float = field(default_factory=lambda: float(os.getenv("SMTP_TIMEOUT_S", "10")))
+    # Adresse de l'application vue par les destinataires (liens des e-mails) ; défaut : FRONTEND_URL
+    app_url: str | None = field(default_factory=lambda: os.getenv("APP_URL") or os.getenv("FRONTEND_URL") or None)
+    # Heure d'envoi du point du matin (fuseau du jour métier, FUSEAU_HORAIRE)
+    point_du_matin_heure: int = field(default_factory=lambda: int(os.getenv("POINT_DU_MATIN_HEURE", "7")))
+
     # Job planifié : à n'activer que dans UN processus (service worker en production)
     enable_scheduler: bool = field(default_factory=lambda: _bool("ENABLE_SCHEDULER", False))
 
@@ -78,6 +94,16 @@ class Settings:
             raise RuntimeError(f"VIGIEAU_URL doit être une URL https ({self.vigieau_url!r}).")
         if not 0 < self.vigieau_timeout_s <= 60:
             raise RuntimeError(f"VIGIEAU_TIMEOUT_S hors bornes ({self.vigieau_timeout_s}, attendu entre 0 et 60 s).")
+        if self.smtp_securite not in SECURITES_SMTP:
+            raise RuntimeError(f"SMTP_SECURITE invalide ({self.smtp_securite!r}) : {', '.join(SECURITES_SMTP)}.")
+        if not 0 < self.smtp_port < 65536:
+            raise RuntimeError(f"SMTP_PORT hors bornes ({self.smtp_port}).")
+        if not 0 < self.smtp_timeout_s <= 60:
+            raise RuntimeError(f"SMTP_TIMEOUT_S hors bornes ({self.smtp_timeout_s}, attendu entre 0 et 60 s).")
+        if self.app_url is not None and not self.app_url.startswith(("https://", "http://")):
+            raise RuntimeError(f"APP_URL doit être une URL http(s) ({self.app_url!r}).")
+        if not 0 <= self.point_du_matin_heure <= 23:
+            raise RuntimeError(f"POINT_DU_MATIN_HEURE hors bornes ({self.point_du_matin_heure}, attendu de 0 à 23).")
         try:
             ZoneInfo(self.fuseau_horaire)
         except (ZoneInfoNotFoundError, ValueError) as exc:

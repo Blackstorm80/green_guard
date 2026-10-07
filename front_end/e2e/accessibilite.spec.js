@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import {
-  bilansSimules, creerEspace, estRouteInterventionsEspace, inscrireEtConnecter, previsionSimulee, ROUTE_BILANS,
+  alertesSimulees, bilansSimules, creerEspace, estRouteListeNotifications, estRouteInterventionsEspace, inscrireEtConnecter, previsionSimulee, ROUTE_BILANS,
   ROUTE_DIAGNOSTIC, ROUTE_PREVISION, ROUTE_TABLEAU_DE_BORD, simulerTableauDeBordDecisions, tableauDeBordSimule,
 } from "./outils";
 
@@ -59,7 +59,7 @@ for (const theme of ["clair", "sombre"]) {
     });
 
     test("pages publiques", async ({ page }) => {
-      for (const chemin of ["/login", "/register"]) {
+      for (const chemin of ["/login", "/register", "/desabonnement?jeton=lien-falsifie", "/desabonnement"]) {
         await page.goto(chemin);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await auditer(page, `${chemin} (${theme})`);
@@ -75,6 +75,7 @@ for (const theme of ["clair", "sombre"]) {
         ["/catalogues", "Catalogue botanique"],
         ["/rapports", "Rapports"],
         ["/parametres", "Paramètres"],
+        ["/alertes", "Centre d'alertes"],
       ];
       for (const [chemin, titre] of pages) {
         await page.goto(chemin);
@@ -82,6 +83,26 @@ for (const theme of ["clair", "sombre"]) {
         await page.waitForLoadState("networkidle");
         await auditer(page, `${chemin} (${theme})`);
       }
+    });
+
+    test("centre d'alertes : groupes par zone, actions, résultat d'une action, désabonnement en erreur", async ({ page }) => {
+      await inscrireEtConnecter(page);
+      await page.route(estRouteListeNotifications, (route) => route.fulfill({ json: alertesSimulees() }));
+      await page.route("**/notifications/2/reporter", (route) => route.fulfill({ json: { notification: alertesSimulees()[1], reportees: 1 } }));
+      await page.goto("/alertes");
+      await expect(page.getByRole("region", { name: /^Nord/ })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await auditer(page, `centre d'alertes (${theme})`);
+
+      await page.getByRole("button", { name: "Reporter 24 h : Mail Central" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "reportée de 24 h" })).toBeVisible();
+      await auditer(page, `centre d'alertes après une action (${theme})`);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+
+      await page.goto("/desabonnement?jeton=lien-falsifie");
+      await page.getByRole("button", { name: "Me désabonner du point du matin" }).click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await auditer(page, `désabonnement en erreur (${theme})`);
     });
 
     test("modale d'ajout d'espace", async ({ page }) => {

@@ -248,3 +248,33 @@ export async function simulerRole(page, role) {
     await route.fulfill({ response: reponse, json: { ...utilisateur, role, permissions } });
   });
 }
+
+/** Liste des notifications (GET /notifications/, avec ou sans ?reportees=true) : à simuler par route. */
+export const estRouteListeNotifications = (url) => url.pathname.endsWith("/notifications/");
+
+/**
+ * Alertes du centre d'alertes (réponse de GET /notifications/) : deux alertes en zone « Nord » (dont une à
+ * planifier), une alerte d'un espace sans zone déjà planifiée, une information générale déjà lue.
+ * `traitees` : identifiants des alertes déjà lues ; `planifiee` : l'arrosage de Square Voltaire est planifié.
+ */
+export function alertesSimulees({ traitees = [], planifiee = false } = {}) {
+  const maintenant = Date.now();
+  const ilYa = (minutes) => new Date(maintenant - minutes * 60000).toISOString();
+  const alerte = (id, extra) => ({
+    id, type: "arrosage_a_prevoir", espace_id: id, zone: "Nord", action_possible: "planifier_arrosage",
+    arrosage_en_attente: false, reporte_jusqu_au: null, is_read: traitees.includes(id), created_at: ilYa(5 * id), ...extra,
+  });
+  return [
+    alerte(1, {
+      message: "Arrosage à prévoir sur « Square Voltaire » au plus tard aujourd'hui. Pour remplir la réserve : 26 mm, soit 2 600 L.",
+      espace_nom: "Square Voltaire",
+      ...(planifiee ? { action_possible: "voir", arrosage_en_attente: true, is_read: true } : {}),
+    }),
+    alerte(2, { type: "stress_hydrique", message: "Stress hydrique critique sur « Mail Central » : arrosage recommandé.",
+                espace_nom: "Mail Central" }),
+    alerte(3, { message: "Arrosage à prévoir sur « Square des Lilas » au plus tard le jeudi 8 octobre.",
+                espace_nom: "Square des Lilas", zone: null, action_possible: "voir", arrosage_en_attente: true }),
+    { id: 4, type: "info", message: "Bienvenue dans GreenGuard.", espace_id: null, espace_nom: null, zone: null,
+      action_possible: null, arrosage_en_attente: false, reporte_jusqu_au: null, is_read: true, created_at: ilYa(120) },
+  ];
+}

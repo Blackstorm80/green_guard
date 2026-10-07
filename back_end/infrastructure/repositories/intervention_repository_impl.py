@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -20,3 +21,14 @@ class InterventionRepositoryImpl(IInterventionRepository):
             .order_by(Intervention.realisee_le, Intervention.id)
         )
         return [ArrosageRealise(*ligne) for ligne in lignes]
+
+    def espaces_avec_arrosage_en_attente(self, organisation_id: int, espace_ids: Sequence[int]) -> set[int]:
+        if not espace_ids:
+            return set()
+        lignes = (
+            self.db.query(Intervention.espace_id).distinct()
+            .join(EspaceVert, EspaceVert.id == Intervention.espace_id)
+            .filter(EspaceVert.organisation_id == organisation_id, Intervention.espace_id.in_(espace_ids),
+                    Intervention.type == "arrosage", Intervention.statut.in_(("planifiee", "en_cours")))
+        )
+        return {espace_id for (espace_id,) in lignes}

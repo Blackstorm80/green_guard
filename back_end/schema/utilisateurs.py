@@ -23,6 +23,13 @@ class User(BaseModel):
     organisation: OrganisationResume
     is_active: bool = True
     avatar_url: str | None = None
+    # Préférence personnelle : récapitulatif quotidien par e-mail (désactivé par défaut)
+    point_du_matin: bool = False
+
+
+class PreferencesUpdate(BaseModel):
+    """Préférences modifiables par l'utilisateur lui-même (champs absents ou null : inchangés)."""
+    point_du_matin: bool | None = None
 
 
 class UserCreate(BaseModel):

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { Outlet } from "react-router-dom";
+import { Link, Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Bell, Cloud, Moon, Sun } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -10,6 +10,7 @@ import { enregistrerTheme, EVENEMENT_THEME } from "../lib/theme";
 import { estAnnulation, useActualisationPeriodique, useHorloge } from "../lib/hooks";
 import { formaterDateLongue, formaterHeure } from "../lib/temps";
 import { Horodatage } from "../components/ui/Horodatage";
+import { NOTIFICATIONS_MODIFIEES } from "../lib/alertes";
 
 const VILLE_PAR_DEFAUT = "Lyon";
 const INTERVALLE_NOTIFICATIONS_MS = 60000;
@@ -64,6 +65,11 @@ export default function DashboardLayout() {
     }
   }, []);
   const actualiserNotifications = useActualisationPeriodique(chargerNotifications, INTERVALLE_NOTIFICATIONS_MS);
+  // Action faite dans le centre d'alertes (planifier, reporter, tout lire) : la cloche se relit aussitôt
+  useEffect(() => {
+    window.addEventListener(NOTIFICATIONS_MODIFIEES, actualiserNotifications);
+    return () => window.removeEventListener(NOTIFICATIONS_MODIFIEES, actualiserNotifications);
+  }, [actualiserNotifications]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +122,16 @@ export default function DashboardLayout() {
     } catch {
       /* sans incidence : la notification reste non lue */
     }
+  };
+
+  const toutMarquerLu = async () => {
+    try {
+      await api.toutMarquerLu();
+      setNotifications((liste) => liste.map((n) => ({ ...n, is_read: true })));
+    } catch {
+      /* sans incidence : les notifications restent non lues, la relecture suivante les affiche telles quelles */
+    }
+    actualiserNotifications();
   };
 
   if (loading) return <div role="status" className="h-screen w-screen bg-canvas flex items-center justify-center text-success">Chargement…</div>;
@@ -196,8 +212,14 @@ export default function DashboardLayout() {
 
               {showNotifs && (
                 <div className="absolute top-12 right-0 w-80 bg-surface border border-line rounded-2xl shadow-2xl overflow-hidden">
-                  <div className="p-4 border-b border-line bg-surface/50">
+                  <div className="p-4 border-b border-line bg-surface/50 flex items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-fg">Notifications</h2>
+                    {nonLues > 0 && (
+                      <button type="button" onClick={toutMarquerLu}
+                              className="rounded px-2 py-1 text-xs font-semibold text-fg-soft underline underline-offset-2 hover:bg-surface-raised hover:text-fg">
+                        Tout marquer comme lu
+                      </button>
+                    )}
                   </div>
                   <ul className="max-h-96 overflow-y-auto">
                     {notificationsIndisponibles && (
@@ -223,6 +245,12 @@ export default function DashboardLayout() {
                       </li>
                     ))}
                   </ul>
+                  <div className="border-t border-line p-3 text-center">
+                    <Link to="/alertes" onClick={() => setShowNotifs(false)}
+                          className="text-sm font-semibold text-fg-soft underline underline-offset-2 hover:text-fg">
+                      Ouvrir le centre d'alertes
+                    </Link>
+                  </div>
                 </div>
               )}
             </div>

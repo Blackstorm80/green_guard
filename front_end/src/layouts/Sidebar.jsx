@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { FileText, LayoutDashboard, LogOut, Menu, Settings, Sprout, Trees, X } from "lucide-react";
+import { Bell, FileText, LayoutDashboard, LogOut, Menu, Settings, Sprout, Trees, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { cn } from "../lib/utils";
 import { Logo } from "../components/ui/Logo";
@@ -8,6 +8,7 @@ import { LIBELLES_ROLES } from "../lib/referentiels";
 
 const NAVIGATION = [
   { name: "Tableau de bord", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Alertes", href: "/alertes", icon: Bell },
   { name: "Espaces et zones", href: "/espaces", icon: Trees },
   { name: "Catalogue", href: "/catalogues", icon: Sprout },
   { name: "Rapports", href: "/rapports", icon: FileText },

@@ -26,7 +26,7 @@ from api.v1.endpoints import (
 )
 from config import settings
 from infrastructure.database import engine
-from infrastructure.jobs.mise_a_jour_capteurs import INTERVALLE_MINUTES, run_update
+from infrastructure.jobs.planification import planifier_taches
 from infrastructure.logging_config import configurer_logs
 from infrastructure.rls import avertir_si_rls_inoperante
 
@@ -44,8 +44,7 @@ async def lifespan(_: FastAPI):
     scheduler = None
     if settings.enable_scheduler:
         scheduler = BackgroundScheduler(timezone="UTC")
-        scheduler.add_job(run_update, "interval", minutes=INTERVALLE_MINUTES, id="mise_a_jour_capteurs",
-                          max_instances=1, coalesce=True)
+        planifier_taches(scheduler)
         scheduler.start()
         logger.info("Scheduler intégré démarré (mode développement).")
     yield

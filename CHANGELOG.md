@@ -5,6 +5,19 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 ## [Non publié]
 
 ### Ajouté
+- Alertes actionnables et point du matin par e-mail : notifications enrichies (espace, zone de regroupement,
+  `action_possible` `planifier_arrosage`/`voir`, `arrosage_en_attente`, `reporte_jusqu_au`) ; `POST
+  /notifications/{id}/planifier` (technicien et plus : arrosage planifié avec la dose recommandée, contrôle
+  sécheresse), `POST /notifications/{id}/reporter` (masque 24 h, alertes du même espace comprises, y compris celles
+  émises entre-temps par le worker), `POST /notifications/tout-marquer-lu`. Préférence personnelle
+  `point_du_matin` (`PUT /users/me/preferences`, désactivée par défaut) et tâche quotidienne du worker
+  (`POINT_DU_MATIN_HEURE`, 7 h) : récapitulatif texte + HTML (espaces à arroser aujourd'hui, critiques, arrosages
+  interdits, niveau sécheresse, lien `APP_URL`), un envoi par jour et par abonné, lien de désabonnement signé
+  (`POST /notifications/desabonnement`, page `/desabonnement`). Service `infrastructure/services/courriel.py`
+  (SMTP STARTTLS/SSL, `SMTP_*` ; sans configuration : journalisation seulement, jamais d'échec). Service
+  docker-compose `mailpit` (profil `dev`). Front : centre d'alertes `/alertes` (regroupement par zone,
+  « Planifier », « Reporter 24 h », « Tout marquer comme lu »), cloche avec « Tout marquer comme lu » et lien vers
+  le centre, interrupteur « Point du matin par e-mail » dans Paramètres. Migration `f01_alertes_point_du_matin`.
 - Front : tableau de bord orienté décision — bloc « À faire aujourd'hui » (espaces à arroser avec date limite et
   dose, arrosages interdits par l'arrêté, reports dus à la pluie, espaces à surveiller ; espaces sans prévision ou
   sans bilan signalés), synthèse sécheresse (niveaux VigiEau, `GET /secheresse/etat`), indicateurs clés calculés
