@@ -17,6 +17,7 @@ os.environ["ENABLE_DOCS"] = "true"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from api.v1.endpoints.auth import limiteur_connexion, limiteur_inscription  # noqa: E402
+from api.v1.endpoints.impact import limiteur_impact  # noqa: E402
 from api.v1.endpoints.meteo import get_meteo_service  # noqa: E402
 from api.v1.endpoints.secheresse import get_vigieau_service, limiteur_actualisation  # noqa: E402
 from domain.ports.meteo import (  # noqa: E402
@@ -128,6 +129,7 @@ def base_vierge():
     limiteur_connexion.reinitialiser()
     limiteur_inscription.reinitialiser()
     limiteur_actualisation.reinitialiser()
+    limiteur_impact.reinitialiser()
     yield
     app.dependency_overrides.clear()
 

@@ -9,16 +9,20 @@ from application.use_cases.organisations import (
     MembreIntrouvableError,
     SlugDejaUtiliseError,
     creer_organisation_avec_admin,
+    definir_parametres_impact,
     definir_regles_secheresse,
     mettre_a_jour_organisation,
     modifier_membre,
 )
 from domain.logic.droits import ADMIN, ROLES_ADMINISTRATION, ROLES_GESTION, DernierAdministrateurError
+from domain.logic.impact import CLE_PARAMETRES as CLE_IMPACT
+from domain.logic.impact import NOTE_PRIX, parametres_en_dict, parametres_impact
 from domain.logic.secheresse import CLE_PARAMETRES, SOURCE_REGLES, parametres_depuis_regles, regles_depuis_parametres
 from domain.models import Organisation, User
 from infrastructure.database import get_db
 from infrastructure.repositories.organisation_repository_impl import OrganisationRepositoryImpl
 from infrastructure.rls import contournement_rls
+from schema.impact import ParametresImpactRead, ParametresImpactSchema
 from schema.organisations import MembreRead, MembreUpdate, OrganisationCreate, OrganisationRead, OrganisationUpdate
 from schema.secheresse import ReglesSecheresseRead, ReglesSecheresseSchema
 
@@ -66,6 +70,32 @@ def modifier_regles_secheresse(
     organisation = definir_regles_secheresse(OrganisationRepositoryImpl(db), current_user.organisation,
                                              data.model_dump())
     return _regles_lues(organisation)
+
+
+def _parametres_impact_lus(organisation: Organisation) -> dict:
+    parametres = organisation.parametres or {}
+    return {**parametres_en_dict(parametres_impact(parametres)), "personnalises": bool(parametres.get(CLE_IMPACT)),
+            "note_prix": NOTE_PRIX}
+
+
+@router.get("/moi/impact", response_model=ParametresImpactRead)
+def lire_parametres_impact(current_user: User = Depends(get_current_user)):
+    """Prix du m³, pratique d'arrosage de référence et saison du rapport d'impact (défauts si non renseignés).
+    Lisibles par tout membre : ils expliquent les chiffres du rapport et du bulletin."""
+    return _parametres_impact_lus(current_user.organisation)
+
+
+@router.put("/moi/impact", response_model=ParametresImpactRead)
+def modifier_parametres_impact(
+    data: ParametresImpactSchema,
+    current_user: User = Depends(exiger_role(*ROLES_GESTION)),
+    db: Session = Depends(get_db),
+):
+    """Gestionnaire ou administrateur. Remplace tous les paramètres de l'impact : un champ omis reprend sa
+    valeur par défaut (référence omise ou null : non renseignée)."""
+    organisation = definir_parametres_impact(OrganisationRepositoryImpl(db), current_user.organisation,
+                                             data.model_dump(exclude_unset=True))
+    return _parametres_impact_lus(organisation)
 
 
 @router.get("/moi/membres", response_model=list[MembreRead])

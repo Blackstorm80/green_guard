@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from domain.models import ActionIrrigation
+from domain.models import ActionIrrigation, EspaceVert, Intervention
 from domain.ports.action_irrigation_repository import IActionIrrigationRepository
 
 
@@ -31,3 +31,20 @@ class ActionIrrigationRepositoryImpl(IActionIrrigationRepository):
             .scalar()
         )
         return float(total or 0.0)
+
+    def apports_organisation(self, organisation_id: int, debut: datetime,
+                             fin: datetime) -> list[tuple[int, datetime, float]]:
+        litres = func.coalesce(Intervention.volume_eau_l, ActionIrrigation.quantite_mm * EspaceVert.surface_m2, 0.0)
+        # Une ligne par apport (pas de regroupement SQL) : le jour métier dépend du fuseau, calculé par l'appelant
+        lignes = (
+            self.db.query(ActionIrrigation.espace_id, ActionIrrigation.timestamp, litres)
+            .join(EspaceVert, EspaceVert.id == ActionIrrigation.espace_id)
+            # Défense en profondeur : l'intervention d'origine doit porter sur le même espace
+            .outerjoin(Intervention, and_(Intervention.id == ActionIrrigation.intervention_id,
+                                          Intervention.espace_id == ActionIrrigation.espace_id))
+            .filter(EspaceVert.organisation_id == organisation_id,
+                    ActionIrrigation.timestamp >= debut, ActionIrrigation.timestamp < fin)
+            .order_by(ActionIrrigation.espace_id, ActionIrrigation.timestamp)
+            .all()
+        )
+        return [(espace_id, horodatage, float(volume or 0.0)) for espace_id, horodatage, volume in lignes]

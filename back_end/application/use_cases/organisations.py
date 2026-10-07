@@ -4,10 +4,14 @@ La création d'une organisation et la vérification d'unicité de l'e-mail porte
 l'appelant les exécute hors contexte d'organisation (contournement explicite de la RLS).
 """
 from domain.logic.droits import ADMIN, ROLES, verifier_admin_restant
+from domain.logic.impact import CLE_PARAMETRES as CLE_IMPACT
 from domain.logic.organisations import generer_slug, nom_organisation_par_defaut, slug_disponible
 from domain.logic.secheresse import CLE_PARAMETRES as CLE_SECHERESSE
 from domain.models import Organisation, User
 from domain.ports.organisation_repository import IOrganisationRepository
+
+# Clés de organisations.parametres modifiées seulement par leur route dédiée (validation, droits propres)
+CLES_ROUTES_DEDIEES = (CLE_SECHERESSE, CLE_IMPACT)
 
 
 class EmailDejaUtiliseError(ValueError):
@@ -64,14 +68,16 @@ def creer_organisation_avec_admin(repo: IOrganisationRepository, nom: str, slug:
 
 def mettre_a_jour_organisation(repo: IOrganisationRepository, organisation: Organisation,
                                champs: dict) -> Organisation:
+    repo.verrouiller(organisation)   # parametres relus à jour : les clés des routes dédiées sont conservées
     if "nom" in champs and champs["nom"] is not None:
         organisation.nom = champs["nom"].strip()
     if "parametres" in champs:
-        # Les règles sécheresse ont leur propre route, réservée à l'administrateur : jamais modifiées ici
-        parametres = {k: v for k, v in (champs["parametres"] or {}).items() if k != CLE_SECHERESSE}
-        existantes = (organisation.parametres or {}).get(CLE_SECHERESSE)
-        if existantes is not None:
-            parametres[CLE_SECHERESSE] = existantes
+        # Règles sécheresse et paramètres de l'impact ont leur propre route, validée : jamais modifiés ici
+        parametres = {k: v for k, v in (champs["parametres"] or {}).items() if k not in CLES_ROUTES_DEDIEES}
+        for cle in CLES_ROUTES_DEDIEES:
+            existantes = (organisation.parametres or {}).get(cle)
+            if existantes is not None:
+                parametres[cle] = existantes
         organisation.parametres = parametres or (None if champs["parametres"] is None else {})
     repo.valider()
     return organisation
@@ -80,7 +86,19 @@ def mettre_a_jour_organisation(repo: IOrganisationRepository, organisation: Orga
 def definir_regles_secheresse(repo: IOrganisationRepository, organisation: Organisation,
                               regles: dict) -> Organisation:
     """Règles validées (schema/secheresse.py) ; nouveau dictionnaire : la colonne JSON est bien réécrite."""
+    repo.verrouiller(organisation)
     organisation.parametres = {**(organisation.parametres or {}), CLE_SECHERESSE: regles}
+    repo.valider()
+    return organisation
+
+
+def definir_parametres_impact(repo: IOrganisationRepository, organisation: Organisation,
+                              parametres: dict) -> Organisation:
+    """Paramètres validés (schema/impact.py) ; seuls les champs fournis sont stockés, les autres prennent le
+    défaut à la lecture (un prix jamais saisi reste signalé comme valeur par défaut). Organisation verrouillée
+    puis relue : une écriture concurrente d'une autre clé (règles sécheresse, PUT /moi) n'est pas écrasée."""
+    repo.verrouiller(organisation)
+    organisation.parametres = {**(organisation.parametres or {}), CLE_IMPACT: parametres}
     repo.valider()
     return organisation
 

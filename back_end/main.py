@@ -13,6 +13,7 @@ from api.v1.endpoints import (
     catalogue,
     espaces_verts,
     health,
+    impact,
     interventions,
     meteo,
     notifications,
@@ -90,6 +91,7 @@ app.include_router(notifications.router, prefix=f"{API}/notifications", tags=["N
 app.include_router(meteo.router, prefix=f"{API}/meteo", tags=["Météo"])
 app.include_router(secheresse.router, prefix=f"{API}/secheresse", tags=["Mode sécheresse"])
 app.include_router(vegetal.router, prefix=f"{API}/vegetal", tags=["Indicateurs végétaux"])
+app.include_router(impact.router, prefix=f"{API}/impact", tags=["Impact et comptabilité de l'eau"])
 app.include_router(health.router, prefix=f"{API}/health", tags=["Santé"])
 
 

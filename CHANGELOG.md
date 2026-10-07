@@ -47,6 +47,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 - Plantations sous garantie (`/espaces-verts/{id}/plantations`, `/plantations`, taux de reprise par année ;
   migration `0007_plantations`) et tournée d'arrosage du jour (`GET /tournees/aujourdhui` : priorités,
   rotations de la tonne à eau, ordre du plus proche voisin depuis le dépôt ; arrêt « fait » = arrosage terminé).
+- Comptabilité de l'eau et rapport d'impact : `GET /impact?du&au` (besoin théorique, volumes recommandé, réel et
+  de référence, économies en m³ et en € sur un périmètre explicite, taux de couverture et rapports au besoin
+  « à climat constant » limités aux jours ayant un bilan FAO-56 des espaces de surface connue (climat neutralisé
+  seulement pour une référence estimée ; couverture partielle signalée), énergie de rafraîchissement,
+  carbone ; chaque chiffre avec sa méthode et sa fiabilité ; économies non calculables plutôt qu'inventées sans
+  bilan FAO-56 ; détail par espace), `GET /impact/bulletin?mois=AAAA-MM` (4 chiffres clés pour l'élu, phrases,
+  comparaison au mois précédent, aux mêmes jours pour le mois en cours) et
+  paramètres `GET`/`PUT /organisations/moi/impact` (prix du m³, pratique d'arrosage de référence, saison) ;
+  lectures limitées à 30 par utilisateur et par minute ; écritures de `organisations.parametres` sous verrou de
+  ligne (plus d'écrasement entre `PUT /moi`, `/moi/secheresse` et `/moi/impact`).
 
 ### Modifié
 - Migration `0002_organisations` : « Organisation par défaut » pour les données existantes ; rôles
