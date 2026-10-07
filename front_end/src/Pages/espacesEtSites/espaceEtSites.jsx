@@ -1,12 +1,14 @@
 import { useState, useEffect } from "react";
 import { 
-  Search, Plus, MapPin, Leaf, LayoutGrid, List, Layers, RefreshCw
+  Search, Plus, MapPin, LayoutGrid, List, Layers, RefreshCw, Pencil
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useTitrePage } from "../../lib/hooks";
 import { peut } from "../../lib/referentiels";
 import { PastilleVigieau } from "../../components/secheresse/PastilleVigieau";
+import { Button } from "../../components/ui/Button";
 import AddSpaceModal from "./AddSpaceModal";
 import EditSpaceModal from "./EditSpaceModal"; // 1. Importer le nouveau composant
 
@@ -219,40 +221,39 @@ export default function EspacesSites() {
 
       {/* LISTE DES SITES */}
       <div className={viewMode === "grid" ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" : "space-y-4"}>
-        {sitesFiltres.map((site) => {
-          const contenu = (
-            <>
-            <h3 className="text-xl font-bold text-fg mb-1">{site.nom}</h3>
+        {sitesFiltres.map((site) => (
+          // Le nom ouvre le carnet de santé ; « Modifier » (rôles de gestion) ouvre la modale d'édition
+          <article key={site.id} className="relative w-full bg-surface border border-line rounded-2xl p-5 hover:border-success/50 transition-all">
+            <div className="flex items-start justify-between gap-3 mb-1">
+              <h3 className="text-xl font-bold text-fg">
+                <Link to={`/espaces/${site.id}`} className="hover:underline">
+                  {site.nom}
+                </Link>
+              </h3>
+              {peutGerer && (
+                <Button variante="fantome" taille="sm" icone={Pencil} onClick={() => handleEditClick(site)}
+                        aria-label={`Modifier ${site.nom}`} title="Modifier" className="shrink-0" />
+              )}
+            </div>
             <div className="flex items-center gap-2 text-fg-muted text-sm mb-4">
-              <MapPin size={14} />
+              <MapPin size={14} aria-hidden />
               <span>{site.ville}</span>
             </div>
             {secheresse[site.id] && <div className="mb-4"><PastilleVigieau secheresse={secheresse[site.id]} /></div>}
-            <div className="pt-4 border-t border-line flex justify-between items-center text-xs text-fg-muted font-bold uppercase">
+            <div className="pt-4 border-t border-line flex flex-wrap justify-between items-center gap-2 text-xs text-fg-muted font-bold uppercase">
                <span>Zone : {nomZone(site.zone_id)}</span>
                <span className={site.sante_percent >= 85 ? "text-success" : "text-warning"}>
                  {typeof site.sante_percent === "number" ? `${Math.round(site.sante_percent)} % santé` : "Santé : en attente"}
                </span>
             </div>
-            </>
-          );
-          // Carte cliquable (modale d'édition) uniquement pour les rôles de gestion
-          return peutGerer ? (
-            <button
-              type="button"
-              key={site.id}
-              onClick={() => handleEditClick(site)}
-              aria-label={`Modifier ${site.nom}`}
-              className="text-left w-full bg-surface border border-line rounded-2xl p-5 hover:border-success/50 transition-all group cursor-pointer"
-            >
-              {contenu}
-            </button>
-          ) : (
-            <article key={site.id} className="w-full bg-surface border border-line rounded-2xl p-5">
-              {contenu}
-            </article>
-          );
-        })}
+            {/* Doublon du lien du nom, pour la souris et le toucher : hors tabulation et masqué aux lecteurs
+                d'écran (un seul arrêt clavier par espace) */}
+            <Link to={`/espaces/${site.id}`} tabIndex={-1} aria-hidden="true"
+                  className="mt-3 inline-block text-sm font-semibold text-fg underline hover:text-success">
+              Voir le carnet de santé
+            </Link>
+          </article>
+        ))}
       </div>
 
       {/* BOUTON MOBILE FLOTTANT (FAB) */}

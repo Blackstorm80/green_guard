@@ -1,31 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import {api} from '../../services/api'; // Assurez-vous que ce client API est configuré
+import { api } from '../../services/api';
+import { ESPACE_MODIFIE } from '../../lib/referentiels';
 
-// Hook pour obtenir le nom d'une ressource dynamique (ex: espace vert)
+// Nom réel d'une ressource dynamique (ex. espace vert), relu après sa modification (ESPACE_MODIFIE)
 const useDynamicName = (pathSegment, id) => {
-    const [name, setName] = useState(`Chargement...`);
+    const [etat, setEtat] = useState({ id: null, nom: null });
+    const [version, setVersion] = useState(0);
 
     useEffect(() => {
-        if (!id || !pathSegment) return;
+        if (pathSegment !== 'espaces') return undefined;
+        const relire = () => setVersion((v) => v + 1);
+        window.addEventListener(ESPACE_MODIFIE, relire);
+        return () => window.removeEventListener(ESPACE_MODIFIE, relire);
+    }, [pathSegment]);
 
-        const fetchName = async () => {
-            try {
-                if (pathSegment === 'espaces') {
-                    const response = await api.getEspaceVertById(id);
-                    setName(response?.nom || `Site #${id}`);
-                }
-                // Ajoutez d'autres cas pour d'autres ressources dynamiques
-            } catch (error) {
-                console.error(`Failed to fetch name for ${pathSegment}/${id}`, error);
-                setName(`Site #${id}`); // Fallback en cas d'erreur
-            }
-        };
+    useEffect(() => {
+        if (!id || pathSegment !== 'espaces') return undefined;
+        const controleur = new AbortController();
+        api.getEspaceVertById(id, controleur.signal).then(
+            (espace) => setEtat({ id, nom: espace?.nom || `Espace n°${id}` }),
+            (erreur) => {
+                if (erreur?.name === 'AbortError') return;
+                setEtat({ id, nom: erreur?.status === 404 ? 'Espace introuvable' : `Espace n°${id}` });
+            },
+        );
+        return () => controleur.abort();
+    }, [pathSegment, id, version]);
 
-        fetchName();
-    }, [pathSegment, id]);
-
-    return name;
+    if (pathSegment !== 'espaces') return `Élément n°${id}`;
+    return etat.id === id ? etat.nom : 'Chargement…';
 };
 
 // Composant interne pour gérer le nom dynamique
@@ -57,7 +61,7 @@ const Breadcrumbs = () => {
         let processedPathnames = pathnames.map((value, index) => {
             const to = `/${pathnames.slice(0, index + 1).join('/')}`;
             const isLast = index === pathnames.length - 1;
-            const isDynamicId = !isNaN(Number(value));
+            const isDynamicId = /^\d+$/.test(value);
             
             let name;
             if (isDynamicId) {

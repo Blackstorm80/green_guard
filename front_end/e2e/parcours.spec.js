@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { inscrireEtConnecter, MOT_DE_PASSE, ouvrirMenuSiBesoin } from "./outils";
+import { creerEspace, inscrireEtConnecter, MOT_DE_PASSE, ouvrirMenuSiBesoin } from "./outils";
 
 test.describe("Parcours critiques", () => {
   test("une route protégée renvoie vers la connexion", async ({ page }) => {
@@ -62,6 +62,50 @@ test.describe("Parcours critiques", () => {
     await suppression.getByRole("button", { name: "Supprimer l'espace" }).click();
     await suppression.getByRole("button", { name: "Oui, supprimer" }).click();
     await expect(page.getByText("Aucun espace vert pour le moment")).toBeVisible();
+  });
+
+  test("carnet de santé : ouvrir la fiche d'un espace qui vient d'être créé", async ({ page }) => {
+    await inscrireEtConnecter(page);
+    await creerEspace(page, "Parc Carnet E2E");
+    await page.getByRole("link", { name: "Parc Carnet E2E", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/espaces\/\d+$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Parc Carnet E2E" })).toBeVisible();
+    await expect(page).toHaveTitle("Parc Carnet E2E : carnet de santé · GreenGuard");
+    if (test.info().project.name === "bureau") {
+      // Fil d'Ariane avec le nom réel (sur mobile, seul le parent direct est affiché)
+      await expect(page.getByRole("navigation", { name: "Fil d'Ariane" }).locator('[aria-current="page"]'))
+        .toHaveText("Parc Carnet E2E");
+    }
+    for (const section of ["Pourquoi ce statut ?", "Réserve en eau sur 90 jours", "Prévision à 7 jours",
+      "Termes du bilan", "Interventions récentes", "Informations agronomiques"]) {
+      await expect(page.getByRole("heading", { name: section, exact: true })).toBeVisible();
+    }
+    // Espace neuf (aucun passage du worker) : états vides honnêtes, aucune valeur inventée
+    await expect(page.getByText(/^Aucun bilan hydrique pour l'instant : le premier/)).toBeVisible();
+    await expect(page.getByText(/^Prévision indisponible/)).toBeVisible();
+    await expect(page.getByText("Aucune intervention enregistrée sur cet espace.")).toBeVisible();
+    // Le compte inscrit administre son organisation : il peut planifier un arrosage et modifier l'espace
+    await page.getByRole("button", { name: "Planifier l'arrosage" }).click();
+    const dialogue = page.getByRole("dialog", { name: "Arroser « Parc Carnet E2E »" });
+    await expect(dialogue).toBeVisible();
+    await dialogue.getByRole("button", { name: "Enregistrer l'arrosage" }).click();
+    // Premier arrosage du jour : le serveur relève d'abord le niveau VigiEau réel de l'espace (10 s au plus).
+    // Sous arrêté de crise, le refus (409) est affiché dans la modale : les deux issues sont légitimes.
+    const refus = dialogue.getByRole("alert");
+    await expect(page.getByText("Arrosage planifié.").or(refus)).toBeVisible({ timeout: 20_000 });
+    if (await refus.isVisible()) {
+      await expect(refus).toContainText("Arrosage refusé (arrêté sécheresse)");
+      await dialogue.getByRole("button", { name: "Annuler" }).click();
+    } else {
+      await expect(page.getByRole("button", { name: /^Terminer : Arrosage / })).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: "Modifier l'espace" }).click();
+    const edition = page.getByRole("dialog", { name: "Modifier « Parc Carnet E2E »" });
+    await edition.getByLabel(/^Nom/).fill("Parc Carnet renommé");
+    await edition.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Parc Carnet renommé" })).toBeVisible();
   });
 
   test("la modale se ferme avec Échap et rend le focus", async ({ page }) => {

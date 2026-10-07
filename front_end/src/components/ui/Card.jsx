@@ -24,12 +24,15 @@ export function Badge({ ton = "neutre", className, children }) {
   );
 }
 
-/** Message d'état. `ton="danger"` est annoncé immédiatement aux lecteurs d'écran (role="alert"). */
-export function Alert({ ton = "info", className, children }) {
+/**
+ * Message d'état. `ton="danger"` est annoncé immédiatement aux lecteurs d'écran (role="alert").
+ * `role={null}` : aucun rôle, quand le message est inséré dans une région live déjà montée.
+ */
+export function Alert({ ton = "info", role, className, children }) {
   const bordure = { danger: "border-danger-line", succes: "border-success/30", alerte: "border-warning/40", info: "border-info/30" };
   return (
     <div
-      role={ton === "danger" ? "alert" : "status"}
+      role={role === undefined ? (ton === "danger" ? "alert" : "status") : role || undefined}
       className={cn("rounded-[var(--radius-control)] border p-3 text-sm font-medium", TONS[ton], bordure[ton], className)}
     >
       {children}

@@ -3,11 +3,12 @@ import {
   Activity, AlertTriangle, CheckCircle, ChevronDown, ChevronUp, Clock, Cpu, Droplets,
   CalendarClock, RefreshCw, ShieldAlert, Stethoscope, Sun, Target, Thermometer, Umbrella, Wind,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { estAnnulation, useActualisationPeriodique, useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
 import { enDate, formaterDateHeureLongue, formaterDuree, formaterHeureLisible, formaterHeureSecondes, formaterIlYa } from "../../lib/temps";
-import { DECISIONS_PREVISION, peut, TON_STATUT } from "../../lib/referentiels";
+import { avertissementSecheresse, DECISIONS_PREVISION, peut, TON_STATUT } from "../../lib/referentiels";
 import { Alert, Badge } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Horodatage } from "../../components/ui/Horodatage";
@@ -111,15 +112,6 @@ function IndicateurFraicheur({ derniereMaj, echec, actualisation, calcul, onActu
       </button>
     </div>
   );
-}
-
-/** Rappel de la restriction sécheresse avant d'arroser ; rien si l'arrosage est permis sans condition. */
-function avertissementSecheresse(secheresse) {
-  if (!secheresse) return undefined;
-  if (secheresse.niveau === "inconnu" || secheresse.plage_interdite || !secheresse.autorise_maintenant) {
-    return secheresse.motif;
-  }
-  return undefined;
 }
 
 export default function HomeTableauDeBord() {
@@ -355,7 +347,10 @@ export default function HomeTableauDeBord() {
               <article key={capteur.espace_id} className="bg-surface/30 p-6 rounded-2xl border border-line/50">
                 <header className="flex flex-wrap justify-between items-center gap-2 mb-4">
                   <div>
-                    <h3 className="text-sm font-black text-fg">{capteur.nom}</h3>
+                    <h3 className="text-sm font-black text-fg">
+                      <Link to={`/espaces/${capteur.espace_id}`} className="underline-offset-2 hover:underline"
+                            title="Ouvrir le carnet de santé">{capteur.nom}</Link>
+                    </h3>
                     {capteur.timestamp && (
                       <p className="text-xs text-fg-muted">
                         Mesure calculée <Horodatage valeur={capteur.timestamp} maintenant={maintenant} format="moment" />
@@ -434,7 +429,8 @@ function ActionCard({ site, onAction, actionEnCours }) {
   return (
     <div className="bg-surface/80 border-l-4 border-l-danger border border-line p-4 rounded-lg">
       <div className="flex justify-between items-center mb-3">
-        <span className="text-sm font-bold text-fg truncate w-2/3">{site.nom}</span>
+        <Link to={`/espaces/${site.espace_id}`} className="text-sm font-bold text-fg truncate w-2/3 underline-offset-2 hover:underline"
+              title="Ouvrir le carnet de santé">{site.nom}</Link>
         <span className="text-xs font-bold text-danger">{formatNombre(site.sante_percent)} % santé</span>
       </div>
       {site.secheresse && <div className="mb-3"><PastilleVigieau secheresse={site.secheresse} /></div>}

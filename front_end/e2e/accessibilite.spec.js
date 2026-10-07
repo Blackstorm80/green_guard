@@ -1,6 +1,47 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { inscrireEtConnecter, ROUTE_TABLEAU_DE_BORD, tableauDeBordSimule } from "./outils";
+import {
+  bilansSimules, creerEspace, estRouteInterventionsEspace, inscrireEtConnecter, previsionSimulee, ROUTE_BILANS,
+  ROUTE_DIAGNOSTIC, ROUTE_PREVISION, ROUTE_TABLEAU_DE_BORD, tableauDeBordSimule,
+} from "./outils";
+
+/**
+ * Carnet de santé complet : lecture du jour (décision « arroser », niveau VigiEau « alerte », dose), phrase
+ * explicative, 90 jours de bilans, prévision et deux interventions, toutes simulées pour l'espace ouvert.
+ */
+async function simulerCarnet(page) {
+  const maintenant = new Date().toISOString();
+  await page.route(ROUTE_TABLEAU_DE_BORD, (route) => {
+    const id = Number(new URL(route.request().url()).searchParams.get("espace_ids"));
+    const base = tableauDeBordSimule(maintenant);
+    const lecture = {
+      ...base.capteurs[1], espace_id: id, nom: "Square Audit E2E", statut: "A surveiller",
+      decision: { code: "arroser", texte: "Arroser au plus tard demain : critique prévu dans 2 jours. Pour remplir la réserve : 26 mm.",
+                  date_limite: base.date_calcul, dose_recommandee: { mm: 26, litres: 2600, minutes: 52 } },
+      date_bascule: base.date_calcul,
+      secheresse: { niveau: "alerte", autorise_maintenant: false, interdit_toute_la_journee: false,
+                    plage_interdite: "11:00–18:00", motif: "Arrosage interdit de 11 h à 18 h (alerte).", derogation: null,
+                    type_zone: "AEP", zone_nom: "Rhône amont", arrete_url: null, releve_le: maintenant,
+                    releve_du: base.date_calcul, priorite_secheresse: 4, priorite_libelle: "Gazons et autres" },
+    };
+    return route.fulfill({ json: { ...base, capteurs: [lecture] } });
+  });
+  await page.route(ROUTE_DIAGNOSTIC, (route) => route.fulfill({ json: {
+    statut: "A surveiller", message: "Réserve en baisse : arrosage à prévoir.",
+    explication: "Réserve à 43 % : il a manqué 26 mm depuis la dernière pluie (20 mm, il y a 7 jours) ; évapotranspiration de 3 mm/j.",
+    dose_recommandee: { mm: 26, litres: 2600, minutes: 52 }, conseil_arrosage: "Pour remplir la réserve : 26 mm, soit 2 600 L (52 min au débit de l'arrosage).",
+    mesures: tableauDeBordSimule(maintenant).capteurs[1],
+  } }));
+  await page.route(ROUTE_BILANS, (route) => route.fulfill({ json: bilansSimules(90) }));
+  await page.route(ROUTE_PREVISION, (route) => route.fulfill({ json: previsionSimulee() }));
+  await page.route(estRouteInterventionsEspace, (route) => route.fulfill({ json: [
+    { id: 2, espace_id: 1, type: "arrosage", description: "Planifiée depuis le carnet de santé", volume_eau_l: 2600,
+      statut: "planifiee", planifiee_le: null, realisee_le: null, cree_le: maintenant, cree_par: 1, arrosage_compte_mm: null },
+    { id: 1, espace_id: 1, type: "arrosage", description: null, volume_eau_l: 1500, statut: "terminee", planifiee_le: null,
+      realisee_le: "2026-09-20T07:00:00Z", cree_le: "2026-09-20T07:05:00Z", cree_par: 1, arrosage_compte_mm: 15,
+      secheresse_niveau: "vigilance" },
+  ] }));
+}
 
 /** Audit axe-core WCAG 2.1 A/AA : aucune violation « serious » ou « critical » tolérée. */
 async function auditer(page, contexte) {
@@ -30,6 +71,7 @@ for (const theme of ["clair", "sombre"]) {
       const pages = [
         ["/dashboard", "Tableau de bord"],
         ["/espaces", "Espaces et zones"],
+        ["/espaces/999999999", "Espace introuvable"],
         ["/catalogues", "Catalogue botanique"],
         ["/rapports", "Rapports"],
         ["/parametres", "Paramètres"],
@@ -72,6 +114,30 @@ for (const theme of ["clair", "sombre"]) {
       await expect(page.getByText(/^Mesure calculée .*\(il y a 3 h/).first()).toBeVisible();
       await expect(page.getByRole("heading", { name: "Interventions requises" })).toBeVisible();
       await auditer(page, `tableau de bord avec espaces (${theme})`);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("carnet de santé d'un espace : sections, tableau de données et info-bulle", async ({ page }) => {
+      await inscrireEtConnecter(page);
+      await creerEspace(page, "Square Audit E2E");
+      await simulerCarnet(page);
+      await page.getByRole("link", { name: "Square Audit E2E", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Square Audit E2E" })).toBeVisible();
+      await expect(page.getByText(/Décision du jour : Arroser/)).toBeVisible();
+      await expect(page.getByText(/^Réserve à 43 %/)).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await auditer(page, `carnet de santé (${theme})`);
+
+      const figure = page.getByRole("figure", { name: "Réserve en eau sur 90 jours" });
+      await figure.getByRole("button", { name: "Afficher le tableau de données" }).click();
+      await figure.getByRole("group", { name: /^Réserve en eau sur 90 jours/ }).focus();
+      await page.keyboard.press("End");
+      await expect(figure.locator('[aria-live="polite"]')).toContainText("Réserve en eau");
+      await auditer(page, `carnet de santé, tableau et info-bulle (${theme})`);
+
+      await page.getByRole("button", { name: "Planifier l'arrosage" }).click();
+      await expect(page.getByRole("dialog", { name: "Arroser « Square Audit E2E »" })).toBeVisible();
+      await auditer(page, `carnet de santé, modale d'arrosage (${theme})`);
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });
 

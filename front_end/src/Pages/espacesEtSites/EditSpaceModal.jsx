@@ -72,7 +72,8 @@ export default function EditSpaceModal({ espace, onClose, onSuccess }) {
     setEnvoi(true);
     try {
       await api.deleteEspace(espace.id);
-      onSuccess();
+      // Le parent distingue la suppression (la fiche de l'espace n'existe plus) d'une modification
+      onSuccess({ supprime: true });
     } catch (err) {
       setErreur(err.message);
       setEnvoi(false);

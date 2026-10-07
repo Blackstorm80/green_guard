@@ -109,3 +109,36 @@ export function estRecent(valeur, maintenant = new Date(), dureeMs = 24 * 60 * 6
   const date = enDate(valeur);
   return valide(date) && maintenant.getTime() - date.getTime() < dureeMs;
 }
+
+const JOUR_LONG = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const JOUR_COURT = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const JOUR_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Jour calendaire de l'API (« 2026-07-14 », jour métier du serveur, sans heure ni fuseau) lu comme une
+ * date locale : jamais `new Date("2026-07-14")`, qui donne minuit UTC, donc la veille à l'ouest de Greenwich.
+ * Renvoie null si la valeur n'est pas une date ISO valide.
+ */
+export function jourDepuisIso(iso) {
+  const trouve = JOUR_ISO.exec(iso ?? "");
+  if (!trouve) return null;
+  const date = new Date(Number(trouve[1]), Number(trouve[2]) - 1, Number(trouve[3]), 12);
+  return valide(date) ? date : null;
+}
+
+/** Jour ISO local (« 2026-07-14 ») d'une Date : clé de jour calendaire. */
+export function jourIso(date) {
+  const deux = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${deux(date.getMonth() + 1)}-${deux(date.getDate())}`;
+}
+
+/**
+ * Jour calendaire de l'API dans une phrase : « mardi 14 juillet », ou « 14 juil. » avec `{ court: true }`
+ * (axes de graphique, tableaux). Année ajoutée si elle diffère de celle de `reference` (défaut : aujourd'hui).
+ */
+export function formaterJour(iso, { court = false, reference = new Date() } = {}) {
+  const date = jourDepuisIso(iso);
+  if (!date) return "";
+  const texte = (court ? JOUR_COURT : JOUR_LONG).format(date).replace(/(^| )1 /, "$11er ");
+  return date.getFullYear() !== reference.getFullYear() ? `${texte} ${date.getFullYear()}` : texte;
+}

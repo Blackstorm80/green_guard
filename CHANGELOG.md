@@ -5,6 +5,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 ## [Non publié]
 
 ### Ajouté
+- Front : carnet de santé de l'espace (`/espaces/:id`, liens depuis la liste des espaces et le tableau de bord) :
+  statut, niveau VigiEau, décision du jour avec date de bascule et dose, « Pourquoi ce statut ? », réserve en eau
+  sur 90 jours (seuil RFU, zone critique, pluie et arrosages), prévision J à J+7 avec probabilité de pluie, termes
+  du bilan, interventions récentes, informations agronomiques ; arrosage pré-rempli (technicien), modification
+  de l'espace (gestionnaire). Composant `Graphique` (SVG sans dépendance, tableau de données équivalent,
+  info-bulles au survol, au toucher et au clavier, consignes clavier affichées, Échap au survol, barres hachurées
+  pour la deuxième série). Courbe prolongée jusqu'à aujourd'hui (calcul interrompu signalé), actualisation
+  automatique toutes les 5 minutes, échecs annoncés comme des erreurs. Sections en attente du back affichées
+  « En attente » : plantations (B07), simulateur de conversion (B09), contour de l'espace (B11) ; lien depuis
+  la carte à la piste F01.
 - Multi-organisations : une instance sert plusieurs collectivités cloisonnées ; les agents d'une même
   organisation partagent son patrimoine. Rôles `admin`, `gestionnaire`, `technicien`, `lecteur` (élu, lecture
   seule) appliqués à toutes les routes d'écriture ; administrateur de la plateforme (`est_superadmin`).

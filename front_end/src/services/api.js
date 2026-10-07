@@ -106,8 +106,9 @@ export const api = {
   // Chaque lecture porte dose_recommandee {mm, litres|null, minutes|null} (bilan FAO-56 seulement)
   getDashboardStats: (espaceIds = [], signal) =>
     request(`/capteurs/dashboard${query({ espace_ids: espaceIds })}`, { signal }),
-  diagnostiquerEspace: (espaceId) =>
-    request("/health/diagnostic", { method: "POST", body: { espace_id: espaceId } }),
+  // Lecture seule (POST pour le corps) : statut, phrase « pourquoi » calculée sur les bilans, conseil d'arrosage
+  diagnostiquerEspace: (espaceId, signal) =>
+    request("/health/diagnostic", { method: "POST", body: { espace_id: espaceId }, signal }),
 
   // --- ESPACES VERTS ---
   getEspacesVerts: (signal) => request("/espaces-verts/", { signal }),

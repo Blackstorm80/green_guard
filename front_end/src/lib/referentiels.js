@@ -14,6 +14,9 @@ export const LIBELLES_ROLES = {
 };
 export const ROLES = Object.keys(LIBELLES_ROLES);
 
+/** Événement émis après la modification d'un espace ({ detail: { id } }) : le fil d'Ariane suit le nouveau nom. */
+export const ESPACE_MODIFIE = "greenguard:espace-modifie";
+
 /**
  * Droits renvoyés par /users/me (le serveur reste seul juge) : « interventions » (technicien et plus),
  * « gestion » (espaces, zones, paramètres : gestionnaire et admin), « membres » (admin).
@@ -54,6 +57,15 @@ export const SOURCES_EAU = {
   riviere: "Rivière ou canal",
   recuperation: "Eau de récupération",
 };
+
+/** Rappel de la restriction sécheresse avant d'arroser ; rien si l'arrosage est permis sans condition. */
+export function avertissementSecheresse(secheresse) {
+  if (!secheresse) return undefined;
+  if (secheresse.niveau === "inconnu" || secheresse.plage_interdite || !secheresse.autorise_maintenant) {
+    return secheresse.motif;
+  }
+  return undefined;
+}
 
 /** Message d'un refus d'arrosage par l'arrêté sécheresse (409), sinon le message d'origine. */
 export const messageArrosage = (err) =>

@@ -57,3 +57,73 @@ export function tableauDeBordSimule(timestamp) {
     date_calcul: timestamp.slice(0, 10),
   };
 }
+
+/** Crée un espace vert depuis la page Espaces (modale « Nouvel espace vert »). */
+export async function creerEspace(page, nom, { ville = "Lyon", latitude = "45.7640", longitude = "4.8357" } = {}) {
+  await page.goto("/espaces");
+  await page.getByRole("button", { name: "Ajouter un espace" }).first().click();
+  const dialogue = page.getByRole("dialog", { name: "Nouvel espace vert" });
+  await expect(dialogue).toBeVisible();
+  await dialogue.getByLabel(/Nom de l'espace/).fill(nom);
+  await dialogue.getByLabel("Ville ou commune").fill(ville);
+  await dialogue.getByLabel(/Latitude/).fill(latitude);
+  await dialogue.getByLabel(/Longitude/).fill(longitude);
+  await dialogue.getByRole("button", { name: "Enregistrer l'espace" }).click();
+  await expect(dialogue).toBeHidden();
+}
+
+/** Routes de l'API lues par le carnet de santé (pour les simuler). */
+export const ROUTE_BILANS = "**/espaces-verts/*/bilans**";
+export const ROUTE_PREVISION = "**/espaces-verts/*/prevision";
+export const ROUTE_DIAGNOSTIC = "**/health/diagnostic";
+export const estRouteInterventionsEspace = (url) => url.pathname.endsWith("/interventions/") && url.searchParams.has("espace_id");
+
+const jourLocal = (decalage) => {
+  const d = new Date();
+  d.setDate(d.getDate() + decalage);
+  const deux = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+};
+const TAW = 46.5;
+const RAW = 23.25;
+const statutDe = (reserve) => (reserve >= TAW - RAW ? "Optimal" : reserve >= (TAW - RAW) / 2 ? "A surveiller" : "Critique");
+
+/**
+ * `jours` bilans FAO-56 quotidiens jusqu'à aujourd'hui (gazon sur limon : TAW 46,5 mm, RAW 23,25 mm) :
+ * la réserve baisse de 3 mm par jour, une pluie de 20 mm tous les 12 jours, un arrosage de 15 mm tous les 20 jours.
+ * Un compte e2e neuf n'a aucun bilan (le worker n'est pas passé) : sans cette réponse, la courbe et ses
+ * tableaux ne seraient jamais affichés.
+ */
+export function bilansSimules(jours = 90) {
+  let reserve = TAW;
+  return Array.from({ length: jours }, (_, i) => {
+    const pluie = i % 12 === 5 ? 20 : 0;
+    const arrosage = i % 20 === 10 ? 15 : 0;
+    const debut = TAW - reserve;
+    reserve = Math.min(TAW, Math.max(0, reserve - 3 + pluie + arrosage));
+    return {
+      date: jourLocal(i - jours + 1), statut_hydrique: statutDe(reserve), reserve_utile_fin_journee: reserve,
+      indice_stress: (TAW - reserve) / TAW, et0_mm: 3.75, kl: 0.8, ks: 1, etc_mm: 3, pluie_mm: pluie,
+      pluie_efficace_mm: pluie, arrosage_mm: arrosage, drainage_mm: 0, epuisement_debut_mm: debut,
+      epuisement_fin_mm: TAW - reserve, taw_mm: TAW, raw_mm: RAW, version_modele: "fao56-paysager-1",
+      source_meteo: "open-meteo",
+    };
+  });
+}
+
+/** Prévision J..J+7 (réponse de GET /espaces-verts/{id}/prevision) : bascule en Critique à J+3. */
+export function previsionSimulee(espaceId = 1) {
+  const reserves = [20, 17, 14, 11, 8, 18, 15, 12];
+  return {
+    espace_id: espaceId, date_calcul: jourLocal(0), date_bilan: jourLocal(0), reserve_max_mm: TAW,
+    jours: reserves.map((reserve, i) => ({
+      jour: jourLocal(i), reserve_mm: reserve, reserve_percent: (reserve / TAW) * 100, statut: statutDe(reserve),
+      et0_mm: 3.75, pluie_mm: i === 5 ? 14 : 0, probabilite_pluie_pct: i === 5 ? 60 : 10, pluie_comptee_mm: i === 5 ? 8.4 : 0,
+      pluie_acquise: false, indicatif: i > 3, issu_du_bilan: i === 0,
+    })),
+    date_bascule_a_surveiller: jourLocal(0), date_bascule_critique: jourLocal(3),
+    decision: { code: "surveiller", texte: "Critique prévu dans 3 jours : à surveiller (prévision indicative)." },
+    avertissement: "Prévision indicative au-delà de J+3 ; probabilité de pluie régionale (environ 27 km).",
+    source_meteo: "open-meteo",
+  };
+}

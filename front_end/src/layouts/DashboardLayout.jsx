@@ -156,7 +156,8 @@ export default function DashboardLayout() {
                 )}
               >
                 {meteo?.ensoleillement_fort ? <Sun className="w-4 h-4 text-warning" aria-hidden /> : <Cloud className="w-4 h-4 text-fg-soft" aria-hidden />}
-                <span className="hidden font-medium text-fg-soft sm:inline">
+                {/* Texte masqué sur mobile mais gardé comme nom accessible du bouton */}
+                <span className="sr-only font-medium text-fg-soft sm:not-sr-only">
                   {meteo ? `${meteoLieu} : ${Math.round(meteo.temperature_c)} °C` : "Météo indisponible"}
                 </span>
               </button>
