@@ -17,12 +17,14 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    select,
     true,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import column_property, relationship
 
 from domain.logic.droits import LECTEUR, ROLES, permissions_du_role
 from domain.logic.fao56 import reserve_utile_de_l_espace
+from domain.logic.plantations import EN_GARANTIE, STATUTS_PLANTATION, STATUTS_VIVANTS
 from domain.logic.secheresse import INCONNU, NIVEAUX, RESEAU, SOURCES_EAU
 from infrastructure.database import Base
 
@@ -190,6 +192,7 @@ class EspaceVert(Base):
     capteurs = relationship("Capteur", back_populates="espace", passive_deletes=True)
     interventions = relationship("Intervention", back_populates="espace", passive_deletes=True)
     restrictions_secheresse = relationship("RestrictionSecheresse", back_populates="espace", passive_deletes=True)
+    plantations = relationship("Plantation", back_populates="espace", passive_deletes=True)
     zones = relationship("ZoneIntelligente", secondary=zone_espaces, back_populates="espaces")
 
     @property
@@ -201,6 +204,43 @@ class EspaceVert(Base):
     def reserve_utile_effective_mm(self) -> float:
         """Réserve utile totale utilisée par le bilan : la surcharge si elle est saisie, sinon la TAW calculée."""
         return reserve_utile_de_l_espace(self)
+
+
+class Plantation(Base):
+    """Plantation suivie pendant sa garantie de reprise (domain/logic/plantations.py)."""
+    __tablename__ = "plantations"
+    __table_args__ = (
+        CheckConstraint(_in("statut", STATUTS_PLANTATION), name="statut"),
+        CheckConstraint("nombre > 0", name="nombre_positif"),
+        CheckConstraint("fin_garantie >= date_plantation", name="fin_garantie"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    espace_id = Column(Integer, ForeignKey("espaces_verts.id", ondelete="CASCADE"), nullable=False, index=True)
+    espece_libelle = Column(String(200), nullable=False)
+    nombre = Column(Integer, nullable=False, default=1, server_default="1")
+    date_plantation = Column(Date, nullable=False)
+    fin_garantie = Column(Date, nullable=False)
+    statut = Column(String(20), nullable=False, default=EN_GARANTIE, server_default=EN_GARANTIE)
+    notes = Column(Text, nullable=True)
+    cree_le = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    cree_par = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    espace = relationship("EspaceVert", back_populates="plantations")
+
+    @property
+    def espace_nom(self) -> str:
+        return self.espace.nom
+
+
+# Plantation encore en place la plus récente : dérogation « jeunes plantations » d'un espace sans date propre
+EspaceVert.date_derniere_plantation = column_property(
+    select(func.max(Plantation.date_plantation))
+    .where(Plantation.espace_id == EspaceVert.id, Plantation.statut.in_(STATUTS_VIVANTS))
+    .correlate_except(Plantation)
+    .scalar_subquery(),
+    deferred=False,
+)
 
 
 class ZoneIntelligente(Base):

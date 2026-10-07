@@ -1,6 +1,6 @@
 # Documentation technique du back-end GreenGuard
 
-> À jour au 2026-10-04 (phase 3, multi-organisations). Le **contrat d'API de référence** est le schéma OpenAPI
+> À jour au 2026-10-05 (phase 3, multi-organisations). Le **contrat d'API de référence** est le schéma OpenAPI
 > généré par FastAPI : `http://localhost:8000/docs` (Swagger) ou `/openapi.json`, servis
 > uniquement si `ENABLE_DOCS=true` (développement ; 404 sinon).
 
@@ -10,7 +10,7 @@ Architecture en couches (Onion) : les dépendances vont toujours vers le domaine
 
 | Couche | Dossier | Rôle |
 |---|---|---|
-| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
+| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, mode sécheresse, plantations et taux de reprise, tournée d'arrosage, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
 | Application | `application/use_cases/`, `application/dto/` | Orchestration des cas d'usage, objets de sortie |
 | Infrastructure | `infrastructure/` | Base de données, repositories, services externes (Open-Meteo), job planifié, logs |
 | API | `api/`, `schema/`, `main.py` | Routes FastAPI, authentification, middlewares, schémas de validation |
@@ -30,15 +30,18 @@ back_end/
 │   ├── middleware.py            # En-têtes de sécurité, X-Request-ID, journal d'accès, erreur 500 générique
 │   └── v1/endpoints/            # Une ressource par fichier
 ├── application/use_cases/       # capteurs, interventions, zones, météo, végétal, bilans journaliers (génération,
-│                                # rattrapage), bilans hydriques (historique, diagnostic expliqué), prévision, organisations
+│                                # rattrapage), bilans hydriques (historique, diagnostic expliqué), prévision, organisations,
+│                                # sécheresse, plantations, tournées
 ├── domain/logic/                # fao56 (moteur hydrique), bilan_hydrique, prevision (7 jours, décision), stress_sanitaire,
 │                                # arrosage, bilan_carbone, clustering,
-│                                # droits (rôles → permissions), organisations (slug, nom par défaut)
+│                                # droits (rôles → permissions), organisations (slug, nom par défaut), secheresse,
+│                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin)
 ├── infrastructure/
 │   ├── database.py              # Moteur SQLAlchemy, convention de nommage des contraintes
 │   ├── rls.py                   # Contexte d'organisation des transactions PostgreSQL (Row Level Security)
 │   ├── jobs/mise_a_jour_capteurs.py   # niveau VigiEau du jour, bilans du jour, mesures, alertes (stress critique, arrosage à prévoir)
-│   ├── repositories/            # espaces verts, bilans hydriques, apports d'eau (arrosages), organisations et membres
+│   ├── repositories/            # espaces verts, bilans hydriques, apports d'eau (arrosages), organisations et membres,
+│   │                            # restrictions sécheresse, plantations, interventions (arrosages réalisés)
 │   └── services/                # Open-Meteo (conditions, série passée, prévision ; cache par point), VigiEau (niveau sécheresse ; cache par point et par jour), lecture capteurs groupée
 ├── alembic/                     # Migrations : seule source du schéma
 ├── scripts/load/taxonomy.py     # Chargement du catalogue iNaturalist
@@ -54,8 +57,11 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 |---|---|---|---|
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
 | `/users` | connecté | — | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`), `GET /me/notifications` (`espace_id` : espace concerné par une alerte, ou `null`) |
-| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; la clé `secheresse` y est ignorée) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
+| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; la clé `secheresse` y est ignorée ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
 | `/espaces-verts` | connecté | gestionnaire | CRUD complet (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) |
+| `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
+| `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
+| `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
 | `/zones` | connecté | gestionnaire | `GET /`, `POST /clustering/rebuild` |
 | `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage), `date_calcul`, météo extérieure) |
 | `/interventions` | connecté | technicien (création, suivi) ; gestionnaire (suppression) | `GET /urgent`, CRUD ; un arrosage terminé avec un volume est compté dans le bilan (`arrosage_compte_mm` en lecture, § 4) ; un arrosage interdit par l'arrêté sécheresse est refusé (**409**, motif dans `detail`), sinon son registre est figé (`realisee_par`, `secheresse_*`, `avertissement_secheresse`) |
@@ -91,8 +97,8 @@ ajoute les agents avec `create_user.py --organisation <slug> --role <rôle>`.
   | Rôle | Droits |
   |---|---|
   | `lecteur` (élu) | consultation seule |
-  | `technicien` | + créer et suivre (terminer) une intervention |
-  | `gestionnaire` | + espaces, zones, suppression d'intervention, paramètres métier, indicateurs végétaux |
+  | `technicien` | + créer et suivre (terminer) une intervention, tournée du jour, statut d'une plantation |
+  | `gestionnaire` | + espaces, plantations, zones, suppression d'intervention, paramètres métier, indicateurs végétaux |
   | `admin` | + nom de l'organisation, membres (rôle, désactivation) ; l'organisation garde toujours un admin actif |
 
   `est_superadmin` (administrateur de la plateforme, indépendant du rôle) : création d'organisations.
@@ -101,7 +107,8 @@ ajoute les agents avec `create_user.py --organisation <slug> --role <rôle>`.
   `organisation_id = app.organisation_id OR app.contourner_rls = 'on'` sur `organisations`, `users`,
   `espaces_verts`, `zones_intelligentes`, `clustering_configs` (la configuration d'instance, sans
   organisation, reste lisible par tous) ; sous-requête sur `espaces_verts` pour les tables rattachées
-  à un espace (mesures, bilans, capteurs, interventions, alertes, arrosages, zone_espaces) ; sur `users`
+  à un espace (mesures, bilans, capteurs, interventions, alertes, arrosages, zone_espaces, ainsi que
+  restrictions_secheresse et plantations, migrations 0006 et 0007) ; sur `users`
   pour les notifications. Le contexte est posé en local à la transaction (`set_config(…, true)`, comme
   `SET LOCAL`) et donc **reposé au début de chaque transaction** par l'événement `after_begin` de la
   fabrique de sessions, à partir de `session.info` renseigné par l'authentification (`infrastructure/rls.py`).
@@ -346,7 +353,10 @@ registre prêt pour un contrôle.
   `Massif`), 4 gazons et autres. Approximation : la végétation réelle n'est pas modélisée, un parc arboré
   est classé « gazons et autres » (un champ « végétation dominante » affinerait ce classement).
 - **Date de plantation** : refusée dans le futur (422, un jour de marge pour le fuseau) : une erreur de
-  saisie (2062 pour 2026) priverait sinon l'espace de sa dérogation sans le signaler.
+  saisie (2062 pour 2026) priverait sinon l'espace de sa dérogation sans le signaler. Espace sans date de
+  plantation propre : la plus récente de ses plantations **encore en place** (`en_garantie` ou `reprise`,
+  table `plantations`) en tient lieu (`date_derniere_plantation` en lecture sur l'espace) ; une plantation en
+  échec ou remplacée n'ouvre pas la dérogation. La date propre de l'espace reste prioritaire.
 - **Décision et dose** : la décision de la prévision passe par `appliquer_restriction` : `arroser` devient
   `interdit` (sans dose) sous interdiction totale, ou reste `arroser` avec « Arroser hors 11 h–18 h
   (alerte). » et `plage_interdite` ; la dérogation retenue est citée. Le niveau du jour est supposé
@@ -398,6 +408,59 @@ registre prêt pour un contrôle.
   le DPO de la collectivité et à inscrire au registre des traitements.
 - **Isolation** : la table `restrictions_secheresse` est soumise à la RLS PostgreSQL (via l'espace) ;
   l'état et le registre sont filtrés sur l'organisation.
+
+### Plantations sous garantie
+`domain/logic/plantations.py`, `application/use_cases/plantations.py`, table `plantations` (migration
+`0007_plantations`, rattachée à l'espace : cascade à sa suppression, RLS PostgreSQL via l'espace).
+
+- **Statuts** : `en_garantie` (défaut), `reprise` (reprise constatée, garantie levée), `echec` (morts, non
+  remplacés), `remplacee` (morts, remplacés au titre de la garantie : le remplacement se saisit comme une
+  nouvelle plantation, avec sa propre garantie). Le statut n'évolue jamais seul : `garantie_a_constater`
+  signale une garantie échue sans constat, à visiter avant de lever la garantie auprès de l'entreprise.
+- **Fin de garantie** : par défaut un an après la plantation (garantie de reprise usuelle, une année de
+  végétation), modifiable ; jamais avant la plantation (422, contrainte CHECK en base).
+- **Taux de reprise** (`GET /plantations/taux-reprise`) : végétaux repris / végétaux dont l'issue est connue
+  (repris, en échec, remplacés), pondéré par `nombre`, par année de plantation et toutes années confondues ;
+  `null` sans issue connue. Les végétaux encore en garantie sont comptés à part (`en_garantie`).
+- **Droits** : lecture par tout membre (élu compris) ; création, suppression et modification complète par le
+  gestionnaire ; le technicien ne change que le `statut` (constat de terrain), 403 pour tout autre champ.
+- **Dérogation sécheresse** : voir « Date de plantation » (mode sécheresse) ; la plantation la plus récente
+  encore en place sert aussi la priorité « jeunes plantations » (état sécheresse, tableau de bord, tournée).
+- **Données existantes** : la migration ne crée aucune plantation (espèce et nombre inconnus) ; la date de
+  plantation saisie sur un espace est conservée et reste prioritaire.
+
+### Tournée d'arrosage du jour
+`domain/logic/tournees.py` (calcul pur), `application/use_cases/tournees.py`, `GET /tournees/aujourdhui`.
+
+- **Arrêts** : espaces de l'organisation dont le dernier bilan est **Critique**, ou dont la prévision à 7 jours
+  conclut « arroser » (échéance aujourd'hui ou demain). Un espace sous **interdiction totale** (crise, alerte
+  renforcée, sans dérogation) est écarté dans `exclus` avec son motif ; sous **plage interdite** (alerte, ou
+  dérogation jeunes plantations), il reste avec `plage_interdite` (« 11:00–18:00 ») ; niveau inconnu : retenu
+  et signalé. Prévision indisponible (météo) : seuls les espaces déjà critiques sont retenus, c'est signalé.
+- **Dose** (`litres`, `mm`, `minutes`) : retour à la capacité au champ à la fin de la journée (projection du jour
+  de la prévision), sinon dose du dernier bilan ; litres `null` sans surface (arrêt compté à 0 dans le volume
+  et signalé).
+- **Priorité** : priorité sécheresse de l'eau (1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres :
+  la « sensibilité »), puis criticité (0 critique aujourd'hui, 1 à arroser aujourd'hui, 2 demain au plus tard),
+  puis réserve la plus basse.
+- **Rotations** : capacité de la tonne à eau `capacite_citerne_l` (paramètre de requête, sinon
+  `organisations.parametres.capacite_citerne_l`, sinon aucune : une seule rotation). Les arrêts remplissent la
+  citerne dans l'ordre de priorité ; un arrêt qui ne tient plus ouvre la rotation suivante (retour au dépôt) :
+  la première rotation sert toujours les plus prioritaires. Un arrêt plus gros que la citerne occupe seul sa
+  rotation (`depasse_citerne`, `pleins_necessaires`, avertissement).
+- **Ordre de passage** : dans chaque rotation, heuristique du **plus proche voisin** depuis le dépôt
+  (`organisations.parametres.depot_lat` / `depot_lon`), sinon depuis l'arrêt le plus prioritaire de la
+  rotation (`source_depart = premier_arret`, avertissement). Distances à vol d'oiseau (haversine), indicatives :
+  `distance_depuis_precedent_km`, `distance_km` et `retour_depot_km` par rotation, `distance_totale_km`
+  (retours au dépôt compris). Heuristique sans solveur, souvent 15 à 25 % plus longue que le circuit optimal.
+- **Arrêt « fait »** : `POST /tournees/aujourdhui/arrets/{espace_id}/fait` crée et termine l'intervention
+  d'arrosage avec le volume versé (pré-rempli par le front avec `litres`) : même code que
+  `POST /interventions/` (contrôle sécheresse 409, 422 surface inconnue ou date invalide, registre figé, apport
+  compté dans le bilan, bilan recalculé aussitôt). La tournée relue liste ces arrosages dans `faits` et
+  `deja_arrose_aujourd_hui_l` ; un espace dont la réserve est remplie en sort.
+- **Limites connues** : pas d'idempotence sur « fait » (un double envoi crée deux arrosages, à annuler depuis
+  les interventions) ; la tournée est recalculée à chaque lecture (après un arrêt fait, l'ordre repart du
+  dépôt) ; aucun écran front pour l'instant (mode terrain « Ma tournée », piste front).
 
 ### Impact carbone (estimation grossière)
 `domain/logic/bilan_carbone.py` : séquestration des arbres urbains selon Nowak & Crane (2002),

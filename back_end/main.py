@@ -17,7 +17,9 @@ from api.v1.endpoints import (
     meteo,
     notifications,
     organisations,
+    plantations,
     secheresse,
+    tournees,
     user,
     vegetal,
     zones,
@@ -78,6 +80,9 @@ app.include_router(auth.router, prefix=f"{API}/auth", tags=["Auth"])
 app.include_router(user.router, prefix=f"{API}/users", tags=["Utilisateurs"])
 app.include_router(organisations.router, prefix=f"{API}/organisations", tags=["Organisations"])
 app.include_router(espaces_verts.router, prefix=f"{API}/espaces-verts", tags=["Espaces verts"])
+app.include_router(plantations.router, prefix=f"{API}/espaces-verts", tags=["Plantations"])
+app.include_router(plantations.router_organisation, prefix=f"{API}/plantations", tags=["Plantations"])
+app.include_router(tournees.router, prefix=f"{API}/tournees", tags=["Tournées d'arrosage"])
 app.include_router(zones.router, prefix=f"{API}/zones", tags=["Zones intelligentes"])
 app.include_router(capteurs.router, prefix=f"{API}/capteurs", tags=["Capteurs"])
 app.include_router(catalogue.router, prefix=f"{API}/catalogue", tags=["Catalogue botanique"])

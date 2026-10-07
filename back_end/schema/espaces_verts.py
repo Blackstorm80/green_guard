@@ -81,3 +81,5 @@ class EspaceVertRead(EspaceVertAgronomie):
     # Réserve utilisée par le bilan : reserve_utile_max si saisie, sinon la TAW calculée
     reserve_utile_effective_mm: float
     source_eau: str = "reseau"
+    # Plantation encore en place la plus récente : dérogation « jeunes plantations » si date_plantation est vide
+    date_derniere_plantation: date | None = None

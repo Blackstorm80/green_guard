@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from domain.logic.tournees import erreurs_parametres_tournee
 from schema.utilisateurs import LONGUEUR_MIN_MOT_DE_PASSE
 
 RoleMembre = Literal["admin", "gestionnaire", "technicien", "lecteur"]
@@ -31,6 +32,10 @@ class OrganisationUpdate(BaseModel):
     def _taille_bornee(cls, valeur: dict | None) -> dict | None:
         if valeur is not None and len(json.dumps(valeur)) > TAILLE_MAX_PARAMETRES:
             raise ValueError(f"paramètres trop volumineux (maximum {TAILLE_MAX_PARAMETRES} caractères)")
+        # Tournée d'arrosage : dépôt (depot_lat, depot_lon) et capacité de la tonne à eau (capacite_citerne_l)
+        erreurs = erreurs_parametres_tournee(valeur or {})
+        if erreurs:
+            raise ValueError(" ; ".join(erreurs))
         return valeur
 
 

@@ -21,6 +21,7 @@ from application.dto.secheresse import (
     SyntheseSecheresseDTO,
 )
 from domain.logic.arrosage import ArrosageNonComptableError, horodatage_arrosage
+from domain.logic.plantations import date_plantation_effective
 from domain.logic.prevision import formater_jour
 from domain.logic.secheresse import (
     INCONNU,
@@ -93,6 +94,12 @@ class RapportActualisation:
 
 def _attribut(espace: Any, nom: str, defaut=None):
     return getattr(espace, nom, defaut)
+
+
+def date_plantation(espace: Any) -> date | None:
+    """Date propre de l'espace, sinon sa plantation encore en place la plus récente (table plantations)."""
+    return date_plantation_effective(_attribut(espace, "date_plantation"),
+                                     _attribut(espace, "date_derniere_plantation"))
 
 
 def jour_et_heure(moment: datetime, fuseau: tzinfo) -> tuple[date, time]:
@@ -215,7 +222,7 @@ def restrictions_en_vigueur(espace_ids: Sequence[int], jour: date,
 def evaluer_espace(espace: EspaceSecheresse, restriction: RestrictionSecheresse | None, regles: ReglesSecheresse,
                    jour: date, moment: time | None = None) -> EvaluationArrosage:
     evaluation = evaluer_arrosage(restriction.niveau if restriction else None, regles, jour, moment,
-                                  _attribut(espace, "source_eau") or RESEAU, _attribut(espace, "date_plantation"))
+                                  _attribut(espace, "source_eau") or RESEAU, date_plantation(espace))
     if restriction is not None and restriction.date != jour:
         evaluation = replace(evaluation, motif=f"{evaluation.motif} Niveau relevé le "
                              f"{formater_jour(restriction.date)} (pas de relevé VigiEau ce jour-là).")
@@ -226,8 +233,7 @@ def secheresse_espace(espace: EspaceSecheresse, restriction: RestrictionSecheres
                       regles: ReglesSecheresse, maintenant_local: datetime) -> SecheresseEspaceDTO:
     jour = maintenant_local.date()
     evaluation = evaluer_espace(espace, restriction, regles, jour, maintenant_local.time())
-    priorite = priorite_secheresse(_attribut(espace, "type_espace"), _attribut(espace, "date_plantation"), jour,
-                                   regles)
+    priorite = priorite_secheresse(_attribut(espace, "type_espace"), date_plantation(espace), jour, regles)
     return SecheresseEspaceDTO(
         niveau=evaluation.niveau, autorise_maintenant=evaluation.autorise,
         interdit_toute_la_journee=evaluation.interdit_toute_la_journee,

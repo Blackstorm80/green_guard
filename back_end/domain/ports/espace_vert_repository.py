@@ -18,6 +18,9 @@ class EspaceResume:
     source_eau: str = "reseau"
     date_plantation: date | None = None
     type_espace: str | None = None
+    # Plantation encore en place la plus récente (dérogation si date_plantation est vide) ; commune
+    date_derniere_plantation: date | None = None
+    ville: str | None = None
 
 
 class IEspaceVertRepository(ABC):
