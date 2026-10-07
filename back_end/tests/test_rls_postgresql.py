@@ -173,6 +173,35 @@ def test_rls_restrictions_secheresse(base_rls):
                               "VALUES (:e, '2026-07-02', 'aucune')"), {"e": b["espace"]})
 
 
+def test_rls_plantations(base_rls):
+    """Table des plantations (migration 0007) : cloisonnée par l'espace, y compris la date de dérogation
+    calculée sur les espaces (sous-requête sur plantations)."""
+    a, b = base_rls["a"], base_rls["b"]
+    with base_rls["superutilisateur"].begin() as conn:
+        for espace in (a["espace"], b["espace"]):
+            conn.execute(text("INSERT INTO plantations (espace_id, espece_libelle, date_plantation, fin_garantie) "
+                              "VALUES (:e, 'Tilia', '2026-03-01', '2027-03-01')"), {"e": espace})
+    with base_rls["app"].connect() as conn:
+        with conn.begin():
+            assert _compter(conn, "plantations") == 0
+        with conn.begin():
+            _contexte(conn, a["organisation"])
+            assert conn.execute(text("SELECT espace_id FROM plantations")).scalars().all() == [a["espace"]]
+            assert conn.execute(text("UPDATE plantations SET statut = 'echec' WHERE espace_id = :e"),
+                                {"e": b["espace"]}).rowcount == 0
+        with pytest.raises(DBAPIError, match="row-level security"), conn.begin():
+            _contexte(conn, a["organisation"])
+            conn.execute(text("INSERT INTO plantations (espace_id, espece_libelle, date_plantation, fin_garantie) "
+                              "VALUES (:e, 'Acer', '2026-03-01', '2027-03-01')"), {"e": b["espace"]})
+    session = SessionLocal(bind=base_rls["app"])
+    try:
+        definir_organisation(session, a["organisation"])
+        espace = session.get(EspaceVert, a["espace"])
+        assert str(espace.date_derniere_plantation) == "2026-03-01"
+    finally:
+        session.close()
+
+
 def test_session_repose_le_contexte_a_chaque_transaction(base_rls):
     a = base_rls["a"]
     session = SessionLocal(bind=base_rls["app"])
@@ -234,6 +263,13 @@ def test_parcours_api_sous_rls(base_rls, client, meteo):
     assert client.post(f"{API}/zones/clustering/rebuild", headers=alice).status_code == 201
     assert client.get(f"{API}/zones/", headers=bob).json() == []
     assert client.get(f"{API}/vegetal/etat-global", headers=bob).json()["total_espaces"] == 1
+    # Plantations et tournée : cloisonnées sous RLS
+    assert client.post(f"{API}/espaces-verts/{espace_alice['id']}/plantations", headers=alice, json={
+        "espece_libelle": "Tilia", "date_plantation": "2026-03-01"}).status_code == 201
+    assert client.get(f"{API}/plantations/", headers=bob).json() == []
+    assert len(client.get(f"{API}/plantations/", headers=alice).json()) == 1
+    assert client.get(f"{API}/tournees/aujourdhui", headers=bob).json()["nb_arrets"] == 0
+    assert client.get(f"{API}/tournees/aujourdhui", headers=alice).status_code == 200
 
     # Superadmin : la création d'une autre organisation passe par le contournement explicite
     with base_rls["superutilisateur"].begin() as conn:

@@ -12,6 +12,8 @@ ROLES_GESTION = (ADMIN, GESTIONNAIRE)                    # espaces, zones, param
 ROLES_ADMINISTRATION = (ADMIN,)                          # membres de l'organisation
 # Registre sécheresse : document de contrôle, consultable par l'élu ; pas un outil de terrain
 ROLES_REGISTRE = (ADMIN, GESTIONNAIRE, LECTEUR)
+# Plantations : le gestionnaire les saisit ; le technicien, sur le terrain, n'en constate que le statut
+CHAMPS_PLANTATION_TECHNICIEN = frozenset({"statut"})
 
 # Droits exposés au front (/users/me) pour afficher ou masquer les actions
 PERMISSIONS = {
@@ -24,6 +26,15 @@ PERMISSIONS = {
 
 def permissions_du_role(role: str) -> list[str]:
     return [permission for permission, roles in PERMISSIONS.items() if role in roles]
+
+
+def champs_plantation_interdits(role: str, champs: set[str]) -> set[str]:
+    """Champs d'une plantation que ce rôle ne peut pas modifier."""
+    if role in ROLES_GESTION:
+        return set()
+    if role == TECHNICIEN:
+        return champs - CHAMPS_PLANTATION_TECHNICIEN
+    return set(champs)
 
 
 class DernierAdministrateurError(ValueError):

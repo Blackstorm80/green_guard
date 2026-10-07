@@ -146,6 +146,24 @@ def _enregistrer(db: Session, intervention: Intervention, espace: EspaceVert, me
     return intervention
 
 
+def enregistrer_nouvelle_intervention(db: Session, data: InterventionCreate, user: User, meteo: IMeteoService,
+                                      vigieau: IVigieauService) -> Intervention:
+    """Création contrôlée (espace de l'organisation, mode sécheresse), apport d'eau aligné et bilan recalculé.
+    Partagée avec l'arrêt « fait » d'une tournée (api/v1/endpoints/tournees.py)."""
+    espace = EspaceVertRepositoryImpl(db).get_pour_organisation(data.espace_id, user.organisation_id)
+    if espace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Espace vert introuvable")
+    champs = data.model_dump()
+    if champs["statut"] == "terminee" and champs["realisee_le"] is None:
+        champs["realisee_le"] = datetime.now(UTC)
+    intervention = Intervention(**champs, cree_par=user.id)
+    maintenant = datetime.now(UTC)
+    annuler = _annulation(db, espace, maintenant)
+    _controler_secheresse(db, intervention, espace, user, vigieau, annuler, maintenant)
+    db.add(intervention)
+    return _enregistrer(db, intervention, espace, meteo, annuler)
+
+
 @router.get("/urgent", response_model=InterventionsUrgentesDTO)
 def get_interventions_urgentes(
     limit: int = Query(5, ge=1, le=20, description="Nombre maximum d'interventions à retourner."),
@@ -178,18 +196,7 @@ def creer_intervention(
     meteo: IMeteoService = Depends(get_meteo_service),
     vigieau: IVigieauService = Depends(get_vigieau_service),
 ):
-    espace = EspaceVertRepositoryImpl(db).get_pour_organisation(data.espace_id, current_user.organisation_id)
-    if espace is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Espace vert introuvable")
-    champs = data.model_dump()
-    if champs["statut"] == "terminee" and champs["realisee_le"] is None:
-        champs["realisee_le"] = datetime.now(UTC)
-    intervention = Intervention(**champs, cree_par=current_user.id)
-    maintenant = datetime.now(UTC)
-    annuler = _annulation(db, espace, maintenant)
-    _controler_secheresse(db, intervention, espace, current_user, vigieau, annuler, maintenant)
-    db.add(intervention)
-    return _enregistrer(db, intervention, espace, meteo, annuler)
+    return enregistrer_nouvelle_intervention(db, data, current_user, meteo, vigieau)
 
 
 @router.get("/{intervention_id}", response_model=InterventionRead)

@@ -32,7 +32,8 @@ class EspaceVertRepositoryImpl(IEspaceVertRepository):
         lignes = (
             self.db.query(EspaceVert.id, EspaceVert.nom, EspaceVert.latitude, EspaceVert.longitude,
                           EspaceVert.surface_m2, EspaceVert.type_irrigation, EspaceVert.debit_arrosage_l_min,
-                          EspaceVert.source_eau, EspaceVert.date_plantation, EspaceVert.type_espace)
+                          EspaceVert.source_eau, EspaceVert.date_plantation, EspaceVert.type_espace,
+                          EspaceVert.date_derniere_plantation, EspaceVert.ville)
             .filter(EspaceVert.organisation_id == organisation_id)
             .order_by(EspaceVert.id)
         )

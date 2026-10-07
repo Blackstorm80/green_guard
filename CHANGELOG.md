@@ -22,6 +22,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
   dernier admin protégé) et `POST /organisations` (superadmin). `create_user.py --organisation --role --superadmin`.
 - Front : nom de l'organisation dans la barre latérale, gestion des membres dans Paramètres, actions
   masquées selon le rôle ; champ facultatif « collectivité » à l'inscription.
+- Plantations sous garantie (`/espaces-verts/{id}/plantations`, `/plantations`, taux de reprise par année ;
+  migration `0007_plantations`) et tournée d'arrosage du jour (`GET /tournees/aujourdhui` : priorités,
+  rotations de la tonne à eau, ordre du plus proche voisin depuis le dépôt ; arrêt « fait » = arrosage terminé).
 
 ### Modifié
 - Migration `0002_organisations` : « Organisation par défaut » pour les données existantes ; rôles
