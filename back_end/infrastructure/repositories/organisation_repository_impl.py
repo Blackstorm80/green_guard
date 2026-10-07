@@ -39,5 +39,9 @@ class OrganisationRepositoryImpl(IOrganisationRepository):
         self.db.add(objet)
         self.db.flush()
 
+    def verrouiller(self, organisation: Organisation) -> None:
+        # PostgreSQL : verrou de ligne ; SQLite (tests) : clause ignorée, une seule écriture à la fois
+        self.db.refresh(organisation, with_for_update=True)
+
     def valider(self) -> None:
         self.db.commit()

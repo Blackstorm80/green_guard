@@ -20,3 +20,9 @@ class IActionIrrigationRepository(ABC):
     @abstractmethod
     def cumul_mm(self, espace_id: int, debut: datetime, fin: datetime) -> float:
         """Somme des apports horodatés dans [debut, fin[ (UTC)."""
+
+    @abstractmethod
+    def apports_organisation(self, organisation_id: int, debut: datetime,
+                             fin: datetime) -> list[tuple[int, datetime, float]]:
+        """(espace_id, horodatage, litres) de chaque apport des espaces de l'organisation dans [debut, fin[ (UTC).
+        Litres : volume saisi sur l'intervention d'origine, sinon hauteur comptée × surface de l'espace."""

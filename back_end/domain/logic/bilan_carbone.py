@@ -26,6 +26,11 @@ def estimer_co2_absorbe_jour(
     majorante (pelouses et massifs séquestrent bien moins qu'un couvert arboré).
     Formule : Surface × CO2_KG_M2_JOUR × (1 - stress).
     """
+    return co2_absorbe_jour_kg(espace_vert.surface_m2, stress_hydrique, stress_sanitaire)
+
+
+def co2_absorbe_jour_kg(surface_m2: float | None, stress_hydrique: float, stress_sanitaire: float | None) -> float:
+    """Même estimation à partir de la seule surface (rapport d'impact : un bilan par jour)."""
     # Le stress réduit la photosynthèse
     facteur_stress = (1.0 - stress_hydrique)
     if stress_sanitaire is not None:
@@ -34,7 +39,7 @@ def estimer_co2_absorbe_jour(
     # On s'assure que le facteur reste positif
     facteur_stress = max(0.0, facteur_stress)
 
-    return (espace_vert.surface_m2 or 0.0) * CO2_KG_M2_JOUR * facteur_stress
+    return (surface_m2 or 0.0) * CO2_KG_M2_JOUR * facteur_stress
 
 
 def estimer_o2_produit_jour(

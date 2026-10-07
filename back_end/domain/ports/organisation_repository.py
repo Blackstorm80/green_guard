@@ -33,4 +33,9 @@ class IOrganisationRepository(ABC):
         """Ajoute à la transaction en cours (identifiant attribué), sans valider."""
 
     @abstractmethod
+    def verrouiller(self, organisation: Organisation) -> None:
+        """Relit l'organisation en la verrouillant jusqu'à la fin de la transaction (SELECT … FOR UPDATE) : deux
+        écritures concurrentes de organisations.parametres ne s'écrasent pas."""
+
+    @abstractmethod
     def valider(self) -> None: ...

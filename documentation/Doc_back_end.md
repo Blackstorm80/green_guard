@@ -1,6 +1,6 @@
 # Documentation technique du back-end GreenGuard
 
-> À jour au 2026-10-05 (phase 3, multi-organisations). Le **contrat d'API de référence** est le schéma OpenAPI
+> À jour au 2026-10-07 (phase 3, multi-organisations ; comptabilité de l'eau et rapport d'impact). Le **contrat d'API de référence** est le schéma OpenAPI
 > généré par FastAPI : `http://localhost:8000/docs` (Swagger) ou `/openapi.json`, servis
 > uniquement si `ENABLE_DOCS=true` (développement ; 404 sinon).
 
@@ -10,7 +10,7 @@ Architecture en couches (Onion) : les dépendances vont toujours vers le domaine
 
 | Couche | Dossier | Rôle |
 |---|---|---|
-| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, mode sécheresse, plantations et taux de reprise, tournée d'arrosage, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
+| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, mode sécheresse, plantations et taux de reprise, tournée d'arrosage, comptabilité de l'eau et impact, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
 | Application | `application/use_cases/`, `application/dto/` | Orchestration des cas d'usage, objets de sortie |
 | Infrastructure | `infrastructure/` | Base de données, repositories, services externes (Open-Meteo), job planifié, logs |
 | API | `api/`, `schema/`, `main.py` | Routes FastAPI, authentification, middlewares, schémas de validation |
@@ -26,16 +26,17 @@ back_end/
 ├── config.py                    # Seul module qui lit les variables d'environnement
 ├── api/
 │   ├── deps/auth.py             # bcrypt, JWT (PyJWT), cookie de session, CSRF, exiger_role / exiger_superadmin
-│   ├── deps/rate_limit.py       # Limitation de débit (login, inscription)
+│   ├── deps/rate_limit.py       # Limitation de débit (login, inscription, actualisation sécheresse, impact)
 │   ├── middleware.py            # En-têtes de sécurité, X-Request-ID, journal d'accès, erreur 500 générique
 │   └── v1/endpoints/            # Une ressource par fichier
 ├── application/use_cases/       # capteurs, interventions, zones, météo, végétal, bilans journaliers (génération,
 │                                # rattrapage), bilans hydriques (historique, diagnostic expliqué), prévision, organisations,
-│                                # sécheresse, plantations, tournées
+│                                # sécheresse, plantations, tournées, impact (rapport, bulletin mensuel)
 ├── domain/logic/                # fao56 (moteur hydrique), bilan_hydrique, prevision (7 jours, décision), stress_sanitaire,
 │                                # arrosage, bilan_carbone, clustering,
 │                                # droits (rôles → permissions), organisations (slug, nom par défaut), secheresse,
-│                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin)
+│                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin),
+│                                # impact (besoin, volumes, économies, climat constant, énergie de rafraîchissement, bulletin)
 ├── infrastructure/
 │   ├── database.py              # Moteur SQLAlchemy, convention de nommage des contraintes
 │   ├── rls.py                   # Contexte d'organisation des transactions PostgreSQL (Row Level Security)
@@ -57,7 +58,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 |---|---|---|---|
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
 | `/users` | connecté | — | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`), `GET /me/notifications` (`espace_id` : espace concerné par une alerte, ou `null`) |
-| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; la clé `secheresse` y est ignorée ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
+| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L ; les clés `secheresse` et `impact` y sont ignorées et conservées) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
 | `/espaces-verts` | connecté | gestionnaire | CRUD complet (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
 | `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
@@ -66,6 +67,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage), `date_calcul`, météo extérieure) |
 | `/interventions` | connecté | technicien (création, suivi) ; gestionnaire (suppression) | `GET /urgent`, CRUD ; un arrosage terminé avec un volume est compté dans le bilan (`arrosage_compte_mm` en lecture, § 4) ; un arrosage interdit par l'arrêté sécheresse est refusé (**409**, motif dans `detail`), sinon son registre est figé (`realisee_par`, `secheresse_*`, `avertissement_secheresse`) |
 | `/secheresse` | connecté | voir colonne Contenu | `GET /etat` (tout membre : niveau VigiEau du jour par espace, par priorité d'arrosage, et synthèse) ; `POST /actualiser` (gestionnaire, admin : relevé immédiat) ; `GET /registre?du&au` (CSV ; gestionnaire, admin **et lecteur**, technicien exclu ; dates de 2000-01-01 à 2100-12-31, 3 ans au plus) |
+| `/impact` | connecté (lecteur compris) | — | `GET /?du&au` (comptabilité de l'eau de la période : synthèse de l'organisation, chaque chiffre avec `methode` et `fiabilite`, détail par espace ; défaut du 1er janvier à aujourd'hui, `au` ramené à aujourd'hui, 3 ans au plus) ; `GET /bulletin?mois=AAAA-MM` (bulletin pour l'élu : 4 chiffres clés, phrases, comparaison au mois précédent ; défaut : mois précédent ; mois futur 422) ; 30 lectures par utilisateur et par minute, rapport et bulletin confondus (429 et `Retry-After` au-delà) ; § 4 |
 | `/notifications` | connecté (les siennes) | connecté (les siennes) | liste, `POST /{id}/mark-as-read` |
 | `/catalogue` | connecté | — | `GET /plantes`, `GET /auxiliaires` (pagination `offset`/`limit`) |
 | `/meteo` | connecté | — | `GET /actuelle?lat&lon`, `GET /{ville}` |
@@ -98,7 +100,7 @@ ajoute les agents avec `create_user.py --organisation <slug> --role <rôle>`.
   |---|---|
   | `lecteur` (élu) | consultation seule |
   | `technicien` | + créer et suivre (terminer) une intervention, tournée du jour, statut d'une plantation |
-  | `gestionnaire` | + espaces, plantations, zones, suppression d'intervention, paramètres métier, indicateurs végétaux |
+  | `gestionnaire` | + espaces, plantations, zones, suppression d'intervention, paramètres métier (dont ceux de l'impact), indicateurs végétaux |
   | `admin` | + nom de l'organisation, membres (rôle, désactivation) ; l'organisation garde toujours un admin actif |
 
   `est_superadmin` (administrateur de la plateforme, indépendant du rôle) : création d'organisations.
@@ -123,6 +125,8 @@ ajoute les agents avec `create_user.py --organisation <slug> --role <rôle>`.
   toute une collectivité peut sortir par la même IP) ; l'inscription par IP (`AUTH_RATE_LIMIT`).
   Le 429 est identique que le compte existe ou non. Derrière un reverse proxy, l'IP du client n'est
   connue que si ce proxy figure dans `TRUSTED_PROXIES` (`--forwarded-allow-ips` d'uvicorn).
+  Lectures coûteuses : `GET /impact` et `GET /impact/bulletin`, 30 par utilisateur et par minute (§ Comptabilité
+  de l'eau) ; `POST /secheresse/actualiser`, 5 par organisation et par tranche de 10 minutes.
 - **Documentation interactive** (`/docs`, `/redoc`, `/openapi.json`) : fermée par défaut (`ENABLE_DOCS`).
 - **En-têtes** : CSP stricte (sauf `/docs` quand elle est ouverte), `X-Frame-Options: DENY`, `nosniff`,
   `Referrer-Policy`, HSTS si `HSTS=true`. Les erreurs 500 ne renvoient qu'un message
@@ -461,6 +465,82 @@ registre prêt pour un contrôle.
 - **Limites connues** : pas d'idempotence sur « fait » (un double envoi crée deux arrosages, à annuler depuis
   les interventions) ; la tournée est recalculée à chaque lecture (après un arrêt fait, l'ordre repart du
   dépôt) ; aucun écran front pour l'instant (mode terrain « Ma tournée », piste front).
+
+### Comptabilité de l'eau et rapport d'impact
+`domain/logic/impact.py` (calcul pur), `application/use_cases/impact.py`, `GET /impact`, `GET /impact/bulletin`.
+Objectif : prouver les économies d'eau, chaque chiffre avec sa méthode (texte court) et son niveau de
+fiabilité : `mesure` (volumes saisis), `calcul` (moteur FAO-56 et météo, ou différence de chiffres connus),
+`declaratif` (référence saisie par la collectivité), `estimation` (hypothèse par défaut, facteur physique).
+
+- **Paramètres** (`organisations.parametres.impact`, `GET`/`PUT /organisations/moi/impact`, écriture
+  gestionnaire, champ inconnu refusé) : `prix_m3_eur` (défaut **3,50 €**, de 0 exclu à 50 : ordre de grandeur
+  du prix de l'eau potable, à remplacer par le tarif réellement payé ; un prix jamais saisi est signalé comme
+  défaut et rend les euros « estimation ») ; `reference_arrosage` (pratique d'avant GreenGuard, `null` : non
+  renseignée) : `{type: "mm_semaine", valeur}` (mm par semaine pendant la saison, au plus 200) ou
+  `{type: "volume_annuel_m3", valeur}` (volume annuel historique, factures ou compteurs, au plus 10 000 000) ;
+  `saison` `{mois_debut, mois_fin}` (défaut avril à octobre ; une saison à cheval sur deux années est permise).
+  Le `PUT` remplace l'ensemble : un champ omis reprend son défaut. En base, une valeur illisible prend le défaut
+  champ par champ (une référence illisible vaut « non renseignée », jamais une valeur inventée). Les trois
+  écrivains de `organisations.parametres` (`PUT /moi`, `PUT /moi/secheresse`, `PUT /moi/impact`) relisent
+  l'organisation sous verrou de ligne (`SELECT … FOR UPDATE`, `IOrganisationRepository.verrouiller`) avant de
+  réécrire la colonne JSON : deux écritures concurrentes de clés différentes ne s'écrasent plus.
+- **Calculs par espace** sur la période (`du`..`au` inclus, jour métier) :
+
+  | Chiffre | Méthode | Fiabilité |
+  |---|---|---|
+  | Besoin théorique | Σ jour par jour de max(0, ET0 × KL − pluie efficace) × surface, bilans FAO-56 de la période (bilan `historique-v1` ou jour sans bilan : non compté ; espace sans aucun bilan FAO-56 : `null`, besoin inconnu et non nul). **Écart assumé au cahier des charges** (« somme ETc − Pe ») : ET0 × KL est l'évapotranspiration sans stress, alors que l'ETc stockée dans le bilan vaut Ks × KL × ET0 et baisse quand la plante manque d'eau ; c'est une consommation, pas un besoin (la méthode renvoyée le dit) | calcul |
+  | Volume recommandé | réserve rejouée sans arrosage (ET0 × KL − Pe, bornée à [0, TAW]) ; dès que l'épuisement dépasse la RFU, dose = retour à la capacité au champ ; ÷ efficacité du système (§ Dose recommandée) | calcul |
+  | Volume réel | arrosages comptés (`actions_irrigation`) horodatés dans la période : volume saisi sur l'intervention d'origine, sinon hauteur × surface | mesure |
+  | Volume de référence | `mm_semaine` : valeur × jours de saison de la période ÷ 7 × surface ; `volume_annuel_m3` : valeur × jours de saison de la période ÷ jours de saison d'une année (214 pour avril–octobre), réparti entre les espaces au prorata de leur surface ; **non renseignée** : besoin théorique ÷ efficacité (arrosage qui compenserait chaque jour l'évapotranspiration), `null` pour un espace sans aucun bilan FAO-56 sur la période (besoin inconnu, pas nul) | declaratif ; **estimation** sans référence |
+  | Volume réel comparé | volume réel des seuls espaces comparés à la référence (`volume_reel_compare`) : référence − réel comparé = économies | mesure |
+  | Économies (m³) | référence − réel des espaces comparés (négatif : surconsommation). Espaces comparés : `mm_semaine`, surface connue ; référence estimée, surface connue et au moins un bilan FAO-56 ; `volume_annuel_m3`, tous (le volume annuel couvre tout le patrimoine : l'eau versée sur un espace sans surface est retranchée aussi). Aucun espace comparé : `null` | calcul ; estimation sans référence |
+  | Économies (€) | économies des espaces `source_eau = reseau` × prix du m³ (forage, rivière, récupération : 0) | idem ; estimation si le prix est celui par défaut |
+  | Eau versée les jours ayant un bilan | volume réel des seuls jours ayant un bilan FAO-56 (`volume_reel_jours_bilan`), sur les espaces de surface connue qui en ont au moins un : même périmètre que le besoin | mesure |
+  | Taux de couverture | eau versée les jours ayant un bilan FAO-56 ÷ besoin théorique de ces mêmes jours (efficacité non déduite), sur les espaces de surface connue ayant au moins un bilan FAO-56. Un espace sans bilan FAO-56 n'y entre ni au numérateur ni au dénominateur ; pour un espace dont les bilans ne couvrent qu'une partie de la période (moteur FAO-56 introduit en cours d'année), l'eau des jours sans bilan n'est pas comptée (signalé, avec le volume laissé de côté) | calcul |
+  | « Climat constant » | même périmètre que le taux de couverture (jours ayant un bilan FAO-56) : `rapport_reel_besoin` = eau versée ÷ besoin (indépendant du climat : l'indicateur à suivre d'une période à l'autre), `rapport_reference_besoin` = référence des mêmes jours ÷ besoin (référence déclarée : sa part par jour de saison × jours de saison ayant un bilan), `economie_pct` = 1 − réel comparé ÷ référence (le besoin s'annule entre les deux rapports). `climat_neutralise` vrai **seulement pour une référence estimée**, qui suit le besoin de la période ; une référence en mm par semaine est un calendrier fixe (ce qu'aurait versé l'ancienne pratique, mais une saison plus sèche réduit les économies à gestion égale) et un volume annuel a été versé sous le climat d'une autre année, inconnu : aucune correction climatique dans ces deux cas, la méthode le dit | calcul ; estimation sans référence |
+  | Énergie de rafraîchissement | Σ ETc réelle (mm) × surface × **0,68 kWh/(mm·m²)** (1 mm sur 1 m² = 1 kg d'eau ; chaleur latente 2,45 MJ/kg ÷ 3,6) : énergie soustraite à l'air, pas une économie de climatisation ; `null` sans bilan FAO-56 | estimation |
+  | Carbone | estimation B01 (§ Impact carbone) appliquée à chaque jour de bilan de la période, avec sa mention « majorant » | estimation |
+
+  Espace sans surface : volumes calculés `null` (son volume réel reste compté), signalé dans `avertissements`,
+  comme les espaces sans bilan FAO-56 sur la période, une référence non renseignée, le périmètre des économies
+  quand il exclut des espaces (« Économies calculées sur N espace(s) sur M : X m³ versés sur les autres ne sont
+  pas comparés ») et, **quel que soit le type de référence**, les espaces dont les bilans FAO-56 ne couvrent
+  qu'une partie de la période (taux de couverture et rapports au besoin limités aux jours ayant un bilan, avec
+  le volume versé les autres jours ; pour une référence estimée, en plus : la référence ne couvre que ces jours,
+  le réel toute la période, économies sous-estimées).
+- **`GET /impact?du&au`** : `du`, `au`, `jours`, `jours_en_saison`, `parametres` (effectifs), `reference_estimee`,
+  `synthese` (chaque chiffre `{valeur, unite, methode, fiabilite}`, dont `volume_reel_compare`, et
+  `correction_climat` avec `climat_neutralise`), `espaces[]` (mêmes
+  grandeurs par espace, valeurs brutes sans méthode répétée : chacune suit la méthode et la fiabilité du chiffre
+  de même nom de la synthèse, à rappeler par le front ; `besoin_mm`, `besoin_m3`, `volume_recommande_m3`,
+  `volume_reel_m3`, `volume_reel_jours_bilan_m3`, `volume_reference_m3`, `economies_m3`, `economies_eur`, `taux_couverture_pct`, `energie_rafraichissement_kwh`,
+  `carbone_kg_co2`, `jours_avec_bilan`, `arrosages`, `dernier_statut`), `avertissements`. Dates de 2000-01-01 à
+  2100-12-31 ; `au` dans le futur ramené à aujourd'hui ; `du` après `au` (ou dans le futur) ou plus de 3 ans : 422.
+- **`GET /impact/bulletin?mois=AAAA-MM`** (défaut : mois précédent ; de 2000-01 à 2100-12) : `eau_consommee` (m³),
+  `eau_economisee` (m³, mêmes règles de périmètre que le rapport),
+  `euros_economises`, `espaces_bonne_sante` (espaces dont le dernier bilan du mois est « Optimal », avec
+  `espaces_suivis` et `pourcentage`) ; chacun avec `valeur`, `mois_precedent`, `variation_pct` (`null` si le
+  mois précédent est nul), `methode`, `fiabilite`. `phrases` en langage clair, par exemple « En juillet 2026,
+  80 m³ d'eau ont été versés sur les espaces verts, soit 20 % de moins qu'en juin 2026. », « Par rapport à la
+  pratique d'arrosage de référence, 20 m³ ont été économisés, soit environ 70 € (au prix indicatif de
+  3,50 €/m³). », la mention d'estimation sans référence, puis la santé. Économies non calculables : la phrase
+  dit pourquoi (aucun espace enregistré ; surfaces non renseignées ; référence non renseignée et aucun bilan
+  FAO-56 pour l'estimer) ; calcul partiel : « Calcul limité à N espace(s) sur M » et, pour une référence estimée,
+  « Estimation partielle ». Période comparée dans `precedent_du`/`precedent_au` : le mois précédent entier ; pour
+  le mois en cours (`mois_en_cours`, arrêté à aujourd'hui), les mêmes jours du mois précédent (du 1er au même
+  quantième, borné à sa fin), avec la phrase « … que sur la période du 1er au 7 septembre 2026 », la santé « à ce
+  jour » et « Mois en cours : chiffres arrêtés au …, comparés aux mêmes jours de … ». Mois futur ou format
+  invalide : 422.
+- **Limites connues** : le climat de l'année de référence n'est pas connu, aucune correction climatique d'une
+  référence déclarée n'est donc tentée (seule la référence estimée suit le climat de la période) ; la référence en volume annuel
+  est répartie uniformément sur la saison et au prorata des surfaces actuelles ; le volume recommandé suppose un
+  arrosage au seuil de la RFU (plus tôt que la décision « arroser », qui attend l'approche du Critique) ; seuls
+  les arrosages saisis avec un volume sont comptés. Aucun écran front pour l'instant (bulletin pour l'élu : piste
+  front). Coût : un rapport sur 3 ans lit tous les bilans de la période (environ 219 000 lignes pour
+  200 espaces) et calcule dans le processus de la requête, d'où la limite de 30 lectures par utilisateur et par
+  minute (limiteur en mémoire, comme la connexion : à porter sur Redis en multi-instances).
+- **Isolation** : espaces, bilans et arrosages filtrés sur l'organisation (et RLS PostgreSQL des tables
+  existantes) ; aucune nouvelle table, aucune migration (paramètres dans la colonne JSON existante).
 
 ### Impact carbone (estimation grossière)
 `domain/logic/bilan_carbone.py` : séquestration des arbres urbains selon Nowak & Crane (2002),
