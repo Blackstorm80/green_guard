@@ -5,8 +5,11 @@ export const MOT_DE_PASSE = "E2e-motdepasse-solide-42";
 export const emailUnique = () =>
   `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
-/** Inscrit un compte neuf puis s'y connecte ; renvoie son e-mail. */
-export async function inscrireEtConnecter(page, nom = "Testeur E2E") {
+/**
+ * Inscrit un compte neuf (administrateur de sa propre organisation) puis s'y connecte ; renvoie son e-mail.
+ * `attendu` : adresse attendue après la connexion (accueil du rôle ; tableau de bord pour un administrateur).
+ */
+export async function inscrireEtConnecter(page, nom = "Testeur E2E", { attendu = /\/dashboard$/ } = {}) {
   const email = emailUnique();
   await page.goto("/register");
   await page.getByLabel("Nom complet").fill(nom);
@@ -20,7 +23,7 @@ export async function inscrireEtConnecter(page, nom = "Testeur E2E") {
   await page.getByLabel("Adresse e-mail").fill(email);
   await page.getByRole("textbox", { name: "Mot de passe", exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(attendu);
   return email;
 }
 
@@ -49,7 +52,7 @@ export function tableauDeBordSimule(timestamp) {
   return {
     statut: "Attention",
     message: "1 espace en état critique.",
-    capteurs: [espace(1, "Parc des Tilleuls", "Sain", 92), espace(2, "Square Voltaire", "Critique", 20)],
+    capteurs: [espace(1, "Parc des Tilleuls", "Optimal", 92), espace(2, "Square Voltaire", "Critique", 20)],
     metrics: {
       sante_globale_percent: 56, espaces_suivis: 2, espaces_avec_donnees: 2, espaces_stress: 1,
       espaces_critiques: 1, co2_moyen_ppm: 420, qualite_air: "Bonne",
@@ -126,4 +129,122 @@ export function previsionSimulee(espaceId = 1) {
     avertissement: "Prévision indicative au-delà de J+3 ; probabilité de pluie régionale (environ 27 km).",
     source_meteo: "open-meteo",
   };
+}
+
+/** Routes de l'API lues par le tableau de bord orienté décision (pour les simuler). */
+export const ROUTE_ETAT_SECHERESSE = "**/secheresse/etat";
+export const ROUTE_UTILISATEUR = "**/users/me";
+
+/**
+ * Réponse de /capteurs/dashboard couvrant chaque groupe de « À faire aujourd'hui » : un espace à arroser
+ * aujourd'hui (dose, plage interdite en alerte), un arrosage interdit (crise), un report pour pluie, un
+ * espace dont le passage en Critique est prévu (décision « surveiller »), un espace au statut « A surveiller »
+ * sans besoin prévu (décision « rien »), un espace sans besoin et un espace sans bilan. Mesures calculées à
+ * `timestamp` (ISO). `arrose` : Square Voltaire vient d'être arrosé (Optimal, plus rien à faire).
+ */
+export function tableauDeBordDecisions(timestamp = new Date().toISOString(), { arrose = false } = {}) {
+  const base = tableauDeBordSimule(timestamp);
+  const aujourdhui = jourLocal(0);
+  const espace = (espace_id, nom, statut, extra = {}) => ({
+    espace_id, nom, statut, timestamp, sante_percent: statut === "Critique" ? 20 : 70, temperature_c: 24,
+    reserve_eau_mm: statut === "Critique" ? 8 : 30, reserve_max_mm: 46.5, reserve_percent: statut === "Critique" ? 17 : 65,
+    etc_mm: 3.2, dose_recommandee: { mm: 12, litres: 1200, minutes: 40 }, ...extra,
+  });
+  const secheresse = (niveau, extra = {}) => ({
+    niveau, autorise_maintenant: true, interdit_toute_la_journee: false, plage_interdite: null,
+    motif: "Aucune restriction en vigueur.", derogation: null, type_zone: "AEP", zone_nom: "Rhône amont", arrete_url: null,
+    releve_le: timestamp, releve_du: aujourdhui, priorite_secheresse: 4, priorite_libelle: "Gazons et autres", ...extra,
+  });
+  const voltaire = arrose
+    ? espace(2, "Square Voltaire", "Optimal", {
+      decision: { code: "rien", texte: "Aucun besoin d'arrosage prévu sur 7 jours." }, secheresse: secheresse("aucune"),
+    })
+    : espace(2, "Square Voltaire", "Critique", {
+      decision: { code: "arroser", texte: "Arroser au plus tard aujourd'hui.", date_limite: aujourdhui,
+                  dose_recommandee: { mm: 26, litres: 2600, minutes: 52 }, plage_interdite: "11:00–18:00" },
+      date_bascule: aujourdhui,
+      secheresse: secheresse("alerte", { autorise_maintenant: false, plage_interdite: "11:00–18:00",
+                                         motif: "Arrosage interdit de 11 h à 18 h (alerte)." }),
+    });
+  const capteurs = [
+    voltaire,
+    espace(3, "Square de la Crise", "Critique", {
+      dose_recommandee: null,
+      decision: { code: "interdit", texte: "Besoin d'eau, mais arrosage interdit (crise, arrêté sécheresse)." },
+      date_bascule: aujourdhui,
+      secheresse: secheresse("crise", { autorise_maintenant: false, interdit_toute_la_journee: true,
+                                        motif: "Arrosage interdit toute la journée (crise)." }),
+    }),
+    espace(4, "Jardin des Plantes", "A surveiller", {
+      decision: { code: "reporter", texte: "Reporter l'arrosage : pluie de 12 mm attendue demain (probabilité 80 %).",
+                  jour_pluie: jourLocal(1), pluie_attendue_mm: 12 },
+      date_bascule: jourLocal(2), secheresse: secheresse("aucune"),
+    }),
+    espace(5, "Mail Central", "Optimal", {
+      decision: { code: "surveiller", texte: "Critique prévu dans 4 jours : à surveiller (prévision indicative)." },
+      date_bascule: jourLocal(4), secheresse: secheresse("aucune"),
+    }),
+    espace(1, "Parc des Tilleuls", "Optimal", {
+      decision: { code: "rien", texte: "Aucun besoin d'arrosage prévu sur 7 jours." }, secheresse: secheresse("aucune"),
+    }),
+    espace(7, "Square des Lilas", "A surveiller", {
+      decision: { code: "rien", texte: "Aucun besoin d'arrosage prévu sur 7 jours." }, secheresse: secheresse("aucune"),
+    }),
+    { espace_id: 6, nom: "Square Neuf", statut: "Sans donnée", timestamp: null },
+  ];
+  return {
+    ...base,
+    statut: "Critique",
+    message: "2 espace(s) en stress hydrique critique.",
+    capteurs,
+    metrics: { sante_globale_percent: 50, espaces_suivis: 7, espaces_avec_donnees: 6, espaces_stress: arrose ? 3 : 4,
+               espaces_critiques: arrose ? 1 : 2, co2_moyen_ppm: null, qualite_air: "Inconnue" },
+    date_calcul: aujourdhui,
+  };
+}
+
+/** Réponse de GET /secheresse/etat : un espace en crise, un en alerte, quatre sans restriction, un inconnu. */
+export function etatSecheresseSimule(timestamp = new Date().toISOString()) {
+  const espace = (espace_id, nom, niveau) => ({
+    espace_id, nom, ville: "Lyon", source_eau: "reseau", niveau, autorise_maintenant: niveau === "aucune",
+    interdit_toute_la_journee: niveau === "crise", plage_interdite: niveau === "alerte" ? "11:00–18:00" : null,
+    motif: "Motif simulé.", derogation: null, type_zone: "AEP", zone_nom: null, arrete_url: null, releve_le: timestamp,
+    releve_du: jourLocal(0), priorite_secheresse: 4, priorite_libelle: "Gazons et autres",
+  });
+  return {
+    date: jourLocal(0),
+    synthese: { niveau_max: "crise", par_niveau: { crise: 1, alerte: 1, aucune: 4, inconnu: 1 }, espaces_interdits: 1,
+                espaces_avec_plage: 1, espaces_niveau_inconnu: 1, derniere_actualisation: timestamp },
+    espaces: [espace(3, "Square de la Crise", "crise"), espace(2, "Square Voltaire", "alerte"),
+      espace(1, "Parc des Tilleuls", "aucune"), espace(4, "Jardin des Plantes", "aucune"), espace(5, "Mail Central", "aucune"),
+      espace(7, "Square des Lilas", "aucune"), espace(6, "Square Neuf", "inconnu")],
+    avertissement: null,
+    source: "VigiEau (api.vigieau.gouv.fr)",
+  };
+}
+
+/**
+ * Simule le tableau de bord orienté décision (lectures et synthèse sécheresse). `arrose()` : appelée à chaque
+ * lecture, vraie une fois Square Voltaire arrosé (le bilan recalculé le sort de « À arroser »).
+ */
+export async function simulerTableauDeBordDecisions(page, { arrose = () => false } = {}) {
+  const maintenant = new Date().toISOString();
+  await page.route(ROUTE_TABLEAU_DE_BORD,
+    (route) => route.fulfill({ json: tableauDeBordDecisions(maintenant, { arrose: arrose() }) }));
+  await page.route(ROUTE_ETAT_SECHERESSE, (route) => route.fulfill({ json: etatSecheresseSimule(maintenant) }));
+}
+
+/**
+ * Fait passer le compte connecté pour un autre rôle côté navigateur (réponse réelle de /users/me, rôle et
+ * permissions remplacés). L'API n'offre aucun moyen de créer un lecteur ou un technicien depuis un test (pas
+ * d'invitation, inscription = administrateur d'une nouvelle organisation) : seul l'accueil côté navigateur
+ * est vérifié ainsi, le serveur gardant les droits réels du compte.
+ */
+export async function simulerRole(page, role) {
+  const permissions = { lecteur: [], technicien: ["interventions"], gestionnaire: ["interventions", "gestion"] }[role];
+  await page.route(ROUTE_UTILISATEUR, async (route) => {
+    const reponse = await route.fetch();
+    const utilisateur = await reponse.json();
+    await route.fulfill({ response: reponse, json: { ...utilisateur, role, permissions } });
+  });
 }

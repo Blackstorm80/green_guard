@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AtSign, Eye, EyeOff, Lock } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useTitrePage } from "../../lib/hooks";
+import { destinationApresConnexion } from "../../lib/accueil";
 import { Button } from "../../components/ui/Button";
 import { Field } from "../../components/ui/Field";
 import { Alert } from "../../components/ui/Card";
@@ -24,9 +25,9 @@ const Login = () => {
     setLoading(true);
     setError("");
     try {
-      await login(email, password);
-      // Retour à la page demandée avant la redirection vers la connexion
-      navigate(location.state?.from || "/dashboard", { replace: true });
+      const utilisateur = await login(email, password);
+      // Retour à la page demandée avant la redirection vers la connexion, sinon accueil selon le rôle
+      navigate(destinationApresConnexion(utilisateur, location.state?.from), { replace: true });
     } catch (err) {
       setError(err.message || "Identifiants incorrects.");
     } finally {

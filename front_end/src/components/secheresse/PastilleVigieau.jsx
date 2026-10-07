@@ -28,19 +28,24 @@ export function MotifVigieau({ secheresse, avecIntitule = false, className }) {
   );
 }
 
+/** Badge d'un niveau VigiEau : icône propre au niveau (en plus de la couleur) et libellé, après `prefixe`. */
+export function BadgeVigieau({ niveau, prefixe = "VigiEau : " }) {
+  const { libelle, ton } = NIVEAUX_VIGIEAU[niveau] ?? NIVEAUX_VIGIEAU.inconnu;
+  const Icone = ICONES[niveau] ?? CircleHelp;
+  return (
+    <Badge ton={ton}>
+      <Icone size={12} aria-hidden /> <span>{prefixe}{libelle}</span>
+    </Badge>
+  );
+}
+
 /**
  * Niveau VigiEau du jour d'un espace (objet `secheresse` de l'API). `detail` : affiche aussi le motif
  * (ce que le niveau permet) et la dérogation éventuelle.
  */
 export function PastilleVigieau({ secheresse, detail = false }) {
   if (!secheresse) return null;
-  const { libelle, ton } = NIVEAUX_VIGIEAU[secheresse.niveau] ?? NIVEAUX_VIGIEAU.inconnu;
-  const Icone = ICONES[secheresse.niveau] ?? CircleHelp;
-  const pastille = (
-    <Badge ton={ton}>
-      <Icone size={12} aria-hidden /> <span>VigiEau : {libelle}</span>
-    </Badge>
-  );
+  const pastille = <BadgeVigieau niveau={secheresse.niveau} />;
   if (!detail) return <span title={secheresse.motif}>{pastille}</span>;
   return (
     <div className="flex flex-col gap-1">

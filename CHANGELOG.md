@@ -5,6 +5,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 ## [Non publié]
 
 ### Ajouté
+- Front : tableau de bord orienté décision — bloc « À faire aujourd'hui » (espaces à arroser avec date limite et
+  dose, arrosages interdits par l'arrêté, reports dus à la pluie, espaces à surveiller ; espaces sans prévision ou
+  sans bilan signalés), synthèse sécheresse (niveaux VigiEau, `GET /secheresse/etat`), indicateurs clés calculés
+  par le bilan, accès rapide, état de chaque espace ; mesures simulées (CO₂, « humidité du sol », stress
+  thermique) retirées. Accueil selon le rôle après connexion et sur « / » (lecteur → bulletin, technicien →
+  ma tournée, gestionnaire et admin → tableau de bord ; tableau de bord tant que ces pages ne sont pas livrées).
+  « À surveiller » inclut tout espace au statut « A surveiller » (même sans passage en Critique prévu), plages
+  interdites écrites « 11 h–18 h », focus clavier gardé quand un espace change de groupe, page introuvable
+  renvoyant à l'accueil du rôle. Bandeau canicule en attente du lot B09.
 - Front : carnet de santé de l'espace (`/espaces/:id`, liens depuis la liste des espaces et le tableau de bord) :
   statut, niveau VigiEau, décision du jour avec date de bascule et dose, « Pourquoi ce statut ? », réserve en eau
   sur 90 jours (seuil RFU, zone critique, pluie et arrosages), prévision J à J+7 avec probabilité de pluie, termes

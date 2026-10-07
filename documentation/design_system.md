@@ -88,6 +88,48 @@ conversion, contour) : carte « Bientôt dans le carnet » avec un badge « En a
 Dans la liste des espaces, le nom est le seul lien du carnet atteignable au clavier (« Voir le carnet de santé »
 est un doublon pour la souris, hors tabulation et masqué aux lecteurs d'écran).
 
+### Tableau de bord orienté décision (`/dashboard`)
+
+Sources : `GET /capteurs/dashboard` et `GET /secheresse/etat`, lus en parallèle toutes les 30 s (l'échec de l'un
+ne prive pas l'autre ; synthèse sécheresse en échec : « Niveaux sécheresse indisponibles », sans niveau supposé).
+Ordre : barre de fraîcheur, statut et santé globale, **« À faire aujourd'hui »**, synthèse sécheresse et accès
+rapide, indicateurs clés, état des espaces. Répartition calculée par `src/lib/tableauDeBord.js` (tests
+`npm run test:unitaires`) :
+
+| Groupe (`h3`, région nommée) | Contenu |
+|---|---|
+| À arroser | décision `arroser` : « Au plus tard aujourd'hui / demain / le … » (`date_limite` comparée à `date_calcul`, jour métier du serveur), dose projetée à la date limite (`decision.dose_recommandee`, sinon celle du dernier bilan), plage interdite écrite comme le serveur (« Arroser hors 11 h–18 h », `formaterPlageHoraire` de `lib/temps.js` ; celle de la décision, à défaut celle du niveau sécheresse de l'espace) ; sans plage à rappeler, motif VigiEau écrit en clair ; sans prévision (ou décision `rien`), espace déjà **Critique** |
+| Besoin d'eau, arrosage interdit | décision `interdit` (ou Critique sans prévision sous interdiction totale) : motif de l'arrêté ; actions Ombrager et Diagnostic seulement |
+| Reportés : pluie attendue | décision `reporter` : phrase du serveur (pluie, probabilité) |
+| À surveiller | décision `surveiller` (« Critique prévu le … », J+3 à J+7) et **tout espace au statut « A surveiller »** sans autre décision : décision `rien` (« réserve entamée, mais aucun passage en Critique prévu sur 7 jours ») ou pas de prévision ; badge de statut, actions Ombrager et Diagnostic |
+
+Ainsi, chaque espace compté « à surveiller » par le statut du bilan (indicateur, message du serveur) figure
+dans un groupe : seul un espace **Optimal** avec la décision `rien` n'apparaît nulle part. « Rien à faire
+aujourd'hui » (vert) n'est affiché que si tous les espaces ont une décision et qu'aucun n'est à suivre ; si une
+prévision ou un bilan manque, « Aucune action connue » en ton neutre (jamais le vert du « tout va bien »).
+Espaces sans prévision ou sans bilan : signalés en note, jamais comptés comme « rien à faire ». Actions
+(technicien et plus) : boutons dont le nom accessible commence par le texte visible (« Arroser : Square Gare »),
+texte inchangé pendant l'envoi (état porté par `aria-busy` et une icône qui tourne) et jamais désactivés (le
+focus serait perdu ; un clic pendant un envoi est sans effet) ; l'arrosage ouvre `ModaleArrosage`, volume
+pré-rempli. Si l'élément qui avait le focus dans « À faire aujourd'hui » disparaît (l'espace change de groupe
+après un arrosage ou une actualisation), le focus est placé sur le titre de la section (`tabIndex={-1}`), jamais
+perdu sur `<body>`. Retour d'action dans une région `role="status"` toujours montée. Indicateurs clés, en liste
+de définitions (intitulé lu avant la valeur) : critiques et à surveiller (statut du dernier bilan), réserve
+moyenne (espaces ayant un bilan), sans bilan ; aucune mesure simulée (le CO₂ n'est jamais mesuré, l'« humidité du sol » n'était que
+la réserve renommée, le « stress thermique » un seuil arbitraire sur la température de l'air). Un bloc sans
+donnée n'est pas affiché (compte sans espace : invitation à ajouter un espace, ni synthèse sécheresse ni
+indicateurs). État des espaces : motif VigiEau écrit en clair (l'infobulle de la pastille n'est atteignable ni
+au clavier ni au toucher). Bandeau canicule : en attente
+du lot B09 (détection des épisodes de chaleur), rien n'est affiché d'ici là.
+
+**Accueil selon le rôle** (`src/lib/accueil.js`, `components/auth/AccueilSelonRole.jsx`) : après connexion et
+sur « / », lecteur → `/bulletin`, technicien → `/tournee`, gestionnaire et admin → `/dashboard`. Une page
+n'est utilisée que si son écran est livré (`PAGES.*.disponible`) : d'ici les pistes F06 (tournée) et F07
+(bulletin), tout le monde arrive sur le tableau de bord. La page demandée avant la connexion reste prioritaire
+(chemin interne seulement). L'accès rapide du tableau de bord suit la même liste (carte, tournée, bulletin quand
+ils existent, puis Espaces et Rapports) : jamais de lien vers une page introuvable. La page introuvable
+renvoie vers « / » (« Retour à l'accueil »), donc vers l'accueil du rôle.
+
 ## 6. Heures, durées et fraîcheur des données
 
 Règle : **toute heure, date du jour ou durée relative affichée avance toute seule**, sans recharger la

@@ -1,9 +1,10 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route } from "react-router-dom";
 
 // Layouts & garde (l'AuthProvider est monté une seule fois, dans main.jsx)
 import DashboardLayout from "./layouts/DashboardLayout";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
+import AccueilSelonRole from "./components/auth/AccueilSelonRole";
 
 // Pages
 import Login from "./Pages/login/Login";
@@ -29,7 +30,8 @@ function App() {
       {/* --- ZONE PRIVÉE --- */}
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          {/* Accueil selon le rôle : bulletin (lecteur), ma tournée (technicien), tableau de bord sinon */}
+          <Route path="/" element={<AccueilSelonRole />} />
           <Route path="/dashboard" element={<HomeTableauDeBord />} />
           <Route path="/espaces" element={<EspacesEtSites />} />
           <Route path="/espaces/:id" element={<Suspense fallback={chargementPage}><CarnetEspace /></Suspense>} />

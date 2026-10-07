@@ -142,3 +142,16 @@ export function formaterJour(iso, { court = false, reference = new Date() } = {}
   const texte = (court ? JOUR_COURT : JOUR_LONG).format(date).replace(/(^| )1 /, "$11er ");
   return date.getFullYear() !== reference.getFullYear() ? `${texte} ${date.getFullYear()}` : texte;
 }
+
+const PLAGE_HORAIRE = /^(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})$/;
+const heureTexte = (h, m) => `${Number(h)} h${m === "00" ? "" : ` ${m}`}`;
+
+/**
+ * Plage horaire de l'API (« 11:00–18:00 », heure locale de l'arrêté sécheresse) dans une phrase, comme
+ * le serveur l'écrit : « 11 h–18 h », « 8 h 30–20 h ». Valeur non reconnue : renvoyée telle quelle.
+ */
+export function formaterPlageHoraire(plage) {
+  const trouve = PLAGE_HORAIRE.exec(plage ?? "");
+  if (!trouve) return plage ?? "";
+  return `${heureTexte(trouve[1], trouve[2])}–${heureTexte(trouve[3], trouve[4])}`;
+}

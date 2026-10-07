@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   enDate, estRecent, formaterDateFichier, formaterDuree, formaterHeure, formaterHeureLisible, formaterIlYa, formaterMoment,
+  formaterPlageHoraire,
 } from "./temps.js";
 
 const MAINTENANT = new Date(2026, 9, 4, 14, 30, 0);
@@ -91,5 +92,18 @@ describe("heures et durées", () => {
     assert.equal(estRecent(avant(23 * 3600), MAINTENANT), true);
     assert.equal(estRecent(avant(24 * 3600), MAINTENANT), false);
     assert.equal(estRecent("invalide", MAINTENANT), false);
+  });
+});
+
+describe("formaterPlageHoraire", () => {
+  it("plage de l'arrêté sécheresse écrite en français, comme le serveur", () => {
+    assert.equal(formaterPlageHoraire("11:00–18:00"), "11 h–18 h");
+    assert.equal(formaterPlageHoraire("08:30–20:00"), "8 h 30–20 h");
+    assert.equal(formaterPlageHoraire("9:05-12:45"), "9 h 05–12 h 45");
+  });
+
+  it("valeur absente ou non reconnue : vide ou telle quelle", () => {
+    assert.equal(formaterPlageHoraire(null), "");
+    assert.equal(formaterPlageHoraire("matin"), "matin");
   });
 });

@@ -7,10 +7,10 @@ export default function PageIntrouvable() {
       <h1 className="text-2xl font-bold text-fg">Page introuvable</h1>
       <p className="text-fg-muted max-w-md">Cette adresse ne correspond à aucune page de GreenGuard.</p>
       <Link
-        to="/dashboard"
+        to="/"
         className="mt-2 bg-primary hover:bg-primary-hover text-on-accent px-5 py-2 rounded-xl font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
-        Retour au tableau de bord
+        Retour à l'accueil
       </Link>
     </section>
   );

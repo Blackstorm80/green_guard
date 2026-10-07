@@ -224,7 +224,7 @@ d'une intervention (`POST`, `PUT`, `DELETE /interventions`), dans la même trans
   (400 min au débit de l'arrosage). » (`null` si la réserve est pleine).
 
 Le front pré-remplit le volume d'un arrosage déclenché depuis le tableau de bord avec `litres`
-(modifiable) et demande le volume réel au moment de « Terminer » (page Rapports).
+(modifiable ; pour une décision `arroser`, la dose de la décision, projetée à la date limite, est préférée) et demande le volume réel au moment de « Terminer » (page Rapports).
 
 ### Prévision à 7 jours et décision d'arrosage
 `domain/logic/prevision.py` (calcul pur), `application/use_cases/prevision.py`.

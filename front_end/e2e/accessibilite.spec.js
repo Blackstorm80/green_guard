@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import {
   bilansSimules, creerEspace, estRouteInterventionsEspace, inscrireEtConnecter, previsionSimulee, ROUTE_BILANS,
-  ROUTE_DIAGNOSTIC, ROUTE_PREVISION, ROUTE_TABLEAU_DE_BORD, tableauDeBordSimule,
+  ROUTE_DIAGNOSTIC, ROUTE_PREVISION, ROUTE_TABLEAU_DE_BORD, simulerTableauDeBordDecisions, tableauDeBordSimule,
 } from "./outils";
 
 /**
@@ -112,8 +112,24 @@ for (const theme of ["clair", "sombre"]) {
       await page.goto("/dashboard");
       await expect(page.getByText(/^Mesures calculées .*\(en retard/)).toBeVisible();
       await expect(page.getByText(/^Mesure calculée .*\(il y a 3 h/).first()).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Interventions requises" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "À faire aujourd'hui" })).toBeVisible();
+      await expect(page.getByRole("region", { name: /^À arroser/ })).toBeVisible();
       await auditer(page, `tableau de bord avec espaces (${theme})`);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("tableau de bord orienté décision : à faire, sécheresse, indicateurs, accès rapide, modale d'arrosage", async ({ page }) => {
+      await inscrireEtConnecter(page);
+      await simulerTableauDeBordDecisions(page);
+      await page.goto("/dashboard");
+      await expect(page.getByRole("heading", { level: 2, name: "Sécheresse (VigiEau)" })).toBeVisible();
+      await expect(page.getByRole("region", { name: /^Reportés : pluie attendue/ })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await auditer(page, `tableau de bord orienté décision (${theme})`);
+
+      await page.getByRole("button", { name: "Arroser : Square Voltaire" }).click();
+      await expect(page.getByRole("dialog", { name: "Arroser « Square Voltaire »" })).toBeVisible();
+      await auditer(page, `tableau de bord, modale d'arrosage (${theme})`);
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });
 

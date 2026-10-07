@@ -13,12 +13,16 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  // Renvoie l'utilisateur chargé (null si non connecté) : la connexion en déduit la page d'accueil du rôle
   const chargerUtilisateur = useCallback(async (signal) => {
     try {
-      setUser(await api.getCurrentUser(signal));
+      const utilisateur = await api.getCurrentUser(signal);
+      setUser(utilisateur);
+      return utilisateur;
     } catch (err) {
-      if (err.name === "AbortError") return;
+      if (err.name === "AbortError") return null;
       setUser(null);
+      return null;
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -53,7 +57,7 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (email, password) => {
     await api.login(email, password);
     setLoading(true);
-    await chargerUtilisateur();
+    return chargerUtilisateur();
   }, [chargerUtilisateur]);
 
   // Après un changement de rôle ou de nom d'organisation : relit le profil sans écran de chargement
