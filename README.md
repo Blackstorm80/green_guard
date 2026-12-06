@@ -57,6 +57,15 @@ Pour gérer la montée en charge (flotte de **200+ espaces verts**), GreenGuard 
 
 Générer une clé JWT : `python -c "import secrets; print(secrets.token_hex(32))"`
 
+1.  **Fichier .env** : Doit être créé localement dans /back_end.
+2.  **Exemple de configuration** :
+    ```env
+    DATABASE_URL=sqlite:///./database.db
+    SECRET_KEY=votre_cle_jwt_super_secrete
+    OPENWEATHER_API_KEY=votre_cle_openweather
+    ```
+##Note: 
+le design du Dashboard a étét creer avec un outil IA 
 ## Workflow de Contribution
 
 1.  **Branchement** : ne jamais travailler sur `main`. Créez une branche `feature/…`, `fix/…` ou `chore/…`.
