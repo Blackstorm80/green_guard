@@ -45,6 +45,8 @@ class LectureCapteurDTO(BaseModel):
     sante_percent: float | None = None
     statut: str
     timestamp: datetime | None = None
+    # Origine de la mesure affichée : « modele » (météo et bilan) ou « capteur » (moins de 6 h) ; null sans mesure
+    source_mesure: str | None = None
     reserve_max_mm: float | None = None
     reserve_facilement_utilisable_mm: float | None = None
     reserve_percent: float | None = None

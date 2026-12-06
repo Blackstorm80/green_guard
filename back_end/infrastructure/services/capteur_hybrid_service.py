@@ -1,9 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
 from domain.logic.arrosage import dose_recommandee
+from domain.logic.exploitation import FRAICHEUR_CAPTEUR, SOURCE_CAPTEUR
 from domain.logic.fao56 import COEFFICIENT_PAYSAGER_DEFAUT
 from domain.logic.prevision import EtatHydrique
 from domain.models import BilanHydriqueJournalier, Mesure
@@ -18,27 +20,37 @@ class CapteurHybridService(ICapteurService):
     """Lit la dernière mesure et le dernier bilan hydrique en base.
 
     « Hybride » : les mesures proviennent aujourd'hui du job météo planifié
-    (simulation pilotée par Open-Meteo) et demain de capteurs IoT réels,
-    sans changement pour les appelants.
+    (source « modele », pilotée par Open-Meteo et le bilan) et demain de capteurs IoT réels
+    (source « capteur »), sans changement pour les appelants. Une mesure capteur de moins de 6 h
+    est préférée à la mesure du modèle ; sinon, la mesure la plus récente est retenue.
     """
 
-    def __init__(self, db_session: Session):
+    def __init__(self, db_session: Session, horloge: Callable[[], datetime] | None = None):
         self.db = db_session
+        self.horloge = horloge or (lambda: datetime.now(UTC))
 
     # Lecture par colonnes (et non par objets ORM complets) : le tableau de bord est la route la plus
     # sollicitée, et l'hydratation de centaines d'objets coûtait l'essentiel du temps de réponse.
-    def _dernieres_mesures(self, ids: list[int]) -> dict[int, Row]:
+    def _plus_recentes(self, ids: list[int], *conditions) -> dict[int, Row]:
         derniere = (
             select(Mesure.espace_id, func.max(Mesure.timestamp).label("ts"))
-            .where(Mesure.espace_id.in_(ids))
+            .where(Mesure.espace_id.in_(ids), *conditions)
             .group_by(Mesure.espace_id)
             .subquery()
         )
         requete = select(
             Mesure.espace_id, Mesure.temperature, Mesure.humidite_sol,
-            Mesure.humidite_air, Mesure.co2, Mesure.timestamp,
-        ).join(derniere, (Mesure.espace_id == derniere.c.espace_id) & (Mesure.timestamp == derniere.c.ts))
+            Mesure.humidite_air, Mesure.co2, Mesure.timestamp, Mesure.source,
+        ).where(*conditions).join(
+            derniere, (Mesure.espace_id == derniere.c.espace_id) & (Mesure.timestamp == derniere.c.ts))
         return {ligne.espace_id: ligne for ligne in self.db.execute(requete)}
+
+    def _dernieres_mesures(self, ids: list[int]) -> dict[int, Row]:
+        """Mesure capteur de moins de 6 h si elle existe, sinon la plus récente (2 requêtes au total)."""
+        mesures = self._plus_recentes(ids)
+        seuil = self.horloge() - FRAICHEUR_CAPTEUR
+        mesures.update(self._plus_recentes(ids, Mesure.source == SOURCE_CAPTEUR, Mesure.timestamp >= seuil))
+        return mesures
 
     def _derniers_bilans(self, ids: list[int]) -> dict[int, Row]:
         b = BilanHydriqueJournalier
@@ -107,6 +119,7 @@ class CapteurHybridService(ICapteurService):
                 sante_percent=round((1.0 - bilan.indice_stress) * 100, 1) if bilan else None,
                 statut=bilan.statut_hydrique if bilan else STATUT_SANS_DONNEE,
                 timestamp=mesure.timestamp if mesure else None,
+                source_mesure=mesure.source if mesure else None,
                 **self._termes(bilan, espace),
             ))
         return lectures

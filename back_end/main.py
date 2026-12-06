@@ -30,9 +30,15 @@ from infrastructure.database import engine
 from infrastructure.jobs.mise_a_jour_capteurs import INTERVALLE_MINUTES, run_update
 from infrastructure.logging_config import configurer_logs
 from infrastructure.rls import avertir_si_rls_inoperante
+from infrastructure.services.meteo_open_meteo import avertir_licence_meteo
+from infrastructure.suivi_erreurs import initialiser_suivi_erreurs
+
+VERSION = "1.0.0-rc1"
 
 configurer_logs(settings.log_level, settings.log_format)
 logger = logging.getLogger("greenguard")
+# Suivi des erreurs (Sentry/GlitchTip) : seulement si SENTRY_DSN est défini, sans données personnelles
+initialiser_suivi_erreurs("api", VERSION)
 
 # Le schéma de la base est géré exclusivement par Alembic (`alembic upgrade head`).
 # Les tâches planifiées tournent dans le service worker (worker.py) ; ENABLE_SCHEDULER=true
@@ -42,6 +48,7 @@ logger = logging.getLogger("greenguard")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     avertir_si_rls_inoperante(engine)
+    avertir_licence_meteo()
     scheduler = None
     if settings.enable_scheduler:
         scheduler = BackgroundScheduler(timezone="UTC")
@@ -54,7 +61,6 @@ async def lifespan(_: FastAPI):
         scheduler.shutdown()
 
 
-VERSION = "1.0.0-rc1"
 # Documentation interactive fermée en production : sans schéma OpenAPI, /docs et /redoc répondent 404
 app = FastAPI(
     title="GreenGuard API",

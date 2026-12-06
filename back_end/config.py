@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 LONGUEUR_MIN_SECRET = 32
+ENVIRONNEMENTS = ("production", "developpement", "test")
 
 
 def _bool(nom: str, defaut: bool) -> bool:
@@ -63,6 +64,17 @@ class Settings:
     db_max_overflow: int = field(default_factory=lambda: int(os.getenv("DB_MAX_OVERFLOW", "20")))
     db_pool_timeout_s: int = field(default_factory=lambda: int(os.getenv("DB_POOL_TIMEOUT_S", "10")))
 
+    # Environnement d'exécution : « production » (défaut, prudent), « developpement » ou « test ».
+    # Sert l'avertissement de licence météo au démarrage et l'environnement du suivi des erreurs.
+    environnement: str = field(default_factory=lambda: os.getenv("ENVIRONNEMENT", "production").strip().lower())
+
+    # Open-Meteo : sans clé, point d'accès gratuit réservé à un usage NON commercial ; avec la clé d'une offre
+    # commerciale, point d'accès client (customer-api.open-meteo.com, paramètre apikey). Jamais journalisée.
+    open_meteo_api_key: str | None = field(default_factory=lambda: os.getenv("OPEN_METEO_API_KEY") or None)
+
+    # Suivi des erreurs (Sentry ou GlitchTip, protocole Sentry) : désactivé sans DSN
+    sentry_dsn: str | None = field(default_factory=lambda: os.getenv("SENTRY_DSN") or None)
+
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
     log_format: str = field(default_factory=lambda: os.getenv("LOG_FORMAT", "text"))  # "text" | "json"
     hsts: bool = field(default_factory=lambda: _bool("HSTS", False))  # à activer derrière HTTPS
@@ -78,12 +90,21 @@ class Settings:
             raise RuntimeError(f"VIGIEAU_URL doit être une URL https ({self.vigieau_url!r}).")
         if not 0 < self.vigieau_timeout_s <= 60:
             raise RuntimeError(f"VIGIEAU_TIMEOUT_S hors bornes ({self.vigieau_timeout_s}, attendu entre 0 et 60 s).")
+        if self.environnement not in ENVIRONNEMENTS:
+            raise RuntimeError(
+                f"ENVIRONNEMENT invalide ({self.environnement!r}, attendu : {', '.join(ENVIRONNEMENTS)}).")
+        if self.sentry_dsn and not self.sentry_dsn.startswith(("https://", "http://")):
+            raise RuntimeError("SENTRY_DSN doit être une URL (https://<clé>@<hôte>/<projet>).")
         try:
             ZoneInfo(self.fuseau_horaire)
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise RuntimeError(
                 f"FUSEAU_HORAIRE invalide ({self.fuseau_horaire!r}). Exemple : Europe/Paris"
             ) from exc
+
+    @property
+    def en_production(self) -> bool:
+        return self.environnement == "production"
 
     @property
     def fuseau(self) -> ZoneInfo:

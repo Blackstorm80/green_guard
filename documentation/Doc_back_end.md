@@ -61,7 +61,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
 | `/users` | connecté | — | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`), `GET /me/notifications` (`espace_id` : espace concerné par une alerte, ou `null`) |
 | `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L, `seuil_canicule_c` de 25 à 45 °C (défaut 33), `et0_annuelle_defaut_mm` de 300 à 2 000 mm (défaut 750) ; les clés `secheresse` et `impact` y sont ignorées et conservées) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
-| `/espaces-verts` | connecté | gestionnaire | CRUD complet (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative, `sensibilite` `aucune`/`ecole`/`creche`/`ehpad`/`hopital`/`autre` (défaut `aucune`, jamais vide)) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision, `temperature_max_c` par jour et `canicule` ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) ; `POST /{id}/simulation-conversion` `{couvert_cible}` (gestionnaire) et `GET /{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris) : simulateur de conversion, calcul seul (§ 4) |
+| `/espaces-verts` | connecté | gestionnaire | CRUD ; `DELETE /{id}` **archive** l'espace (`archive_le` ; historique, bilans, arrosages et registre conservés ; il sort des listes et des calculs), `GET /archives` et `POST /{id}/restaurer` (gestionnaire), `DELETE /{id}?definitif=true&confirmation=<nom exact>` : suppression définitive réservée à l'admin, sur un espace archivé (403 / 409 / 422) ; champs (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative, `sensibilite` `aucune`/`ecole`/`creche`/`ehpad`/`hopital`/`autre` (défaut `aucune`, jamais vide)) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision, `temperature_max_c` par jour et `canicule` ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) ; `POST /{id}/simulation-conversion` `{couvert_cible}` (gestionnaire) et `GET /{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris) : simulateur de conversion, calcul seul (§ 4) |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
 | `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
 | `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements, `canicule` ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
@@ -74,7 +74,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | `/catalogue` | connecté | — | `GET /plantes`, `GET /auxiliaires` (pagination `offset`/`limit`) |
 | `/meteo` | connecté | — | `GET /actuelle?lat&lon`, `GET /{ville}` |
 | `/vegetal` | gestionnaire | — | `GET /etat-global`, `GET /impact-carbone` (patrimoine de l'organisation) |
-| `/health` | public / connecté | — | `GET /live`, `GET /ready` (base), `POST /diagnostic` (lecture seule : statut, message, `explication` calculée, `dose_recommandee`, `conseil_arrosage`, mesures et termes du dernier bilan) |
+| `/health` | public / connecté | admin (`/worker`) | `GET /live`, `GET /ready` (base et signal de vie du worker : `status` `ok`/`degrade`, `worker.age_secondes` ; 200 même dégradé, 503 si la base est injoignable), `GET /worker` (détail du dernier passage ; compteurs et message au superadmin seulement), `POST /diagnostic` (lecture seule : statut, message, `explication` calculée, `dose_recommandee`, `conseil_arrosage`, mesures et termes du dernier bilan) |
 
 « gestionnaire » se lit « gestionnaire ou admin », « technicien » « technicien, gestionnaire ou admin ».
 
@@ -642,6 +642,9 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 | `HSTS` | `false` | À activer derrière HTTPS |
 | `VIGIEAU_URL` | `https://api.vigieau.gouv.fr/api/zones` | Mode sécheresse : point d'entrée VigiEau (https obligatoire) |
 | `VIGIEAU_TIMEOUT_S` | `10` | Délai d'attente d'un appel VigiEau (0 à 60 s) |
+| `ENVIRONNEMENT` | `production` | `production`, `developpement` ou `test` (avertissement de licence météo, environnement du suivi des erreurs) |
+| `OPEN_METEO_API_KEY` | — | Offre commerciale Open-Meteo : `customer-api.open-meteo.com` + `apikey` ; sinon point d'accès gratuit (non commercial) |
+| `SENTRY_DSN` | — | Suivi des erreurs Sentry/GlitchTip (API et worker), sans données personnelles |
 
 ## 6. Exploitation
 
@@ -653,7 +656,14 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 - **Comptes** : `python create_user.py --email … --password … [--organisation <slug>] [--nom-organisation …]
   [--role admin|gestionnaire|technicien|lecteur] [--superadmin]` (organisation `defaut` si non précisée,
   créée si absente ; rôle `admin` par défaut).
-- **Sondes** : `/api/v1/health/live` (processus) et `/api/v1/health/ready` (base).
+- **Sondes** : `/api/v1/health/live` (processus) et `/api/v1/health/ready` (base, et âge du dernier passage du
+  worker : `degrade` au-delà de 2 h ou après un échec, sans faire échouer la sonde). Signal de vie : table
+  `travaux_planifies` (début, fin, statut `en_cours`/`succes`/`partiel`/`echec`, espaces traités et ignorés),
+  écrite dans sa propre session à chaque passage ; détail `GET /health/worker` (admin).
+- **Mesures** : `mesures.source` `modele` (une seule ligne par espace et par jour, mise à jour à chaque passage)
+  ou `capteur` (préférée à la lecture tant qu'elle a moins de 6 h ; `source_mesure` dans les lectures).
+- **Archivage** : les espaces archivés sont exclus des listes, du tableau de bord, du worker, de la prévision, de
+  l'impact, de la tournée et des zones ; le registre sécheresse continue de lister leurs arrosages.
 - **Qualité** : `ruff check .` et `pytest --cov=…` (seuil CI : 85 %). La CI rejoue les tests et
   les migrations sur PostgreSQL et audite les dépendances.
 

@@ -34,7 +34,7 @@ test.describe("Parcours critiques", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test("créer, modifier puis supprimer un espace vert", async ({ page }) => {
+  test("créer, modifier, archiver, restaurer puis supprimer un espace vert", async ({ page }) => {
     await inscrireEtConnecter(page);
     await page.goto("/espaces");
     await page.getByRole("button", { name: "Ajouter un espace" }).first().click();
@@ -60,10 +60,26 @@ test.describe("Parcours critiques", () => {
     await expect(page.getByRole("button", { name: "Modifier Parc E2E renommé" })).toBeVisible();
 
     await page.getByRole("button", { name: "Modifier Parc E2E renommé" }).click();
-    const suppression = page.getByRole("dialog");
-    await suppression.getByRole("button", { name: "Supprimer l'espace" }).click();
-    await suppression.getByRole("button", { name: "Oui, supprimer" }).click();
+    const archivage = page.getByRole("dialog");
+    await archivage.getByRole("button", { name: "Archiver l'espace" }).click();
+    await archivage.getByRole("button", { name: "Oui, archiver" }).click();
     await expect(page.getByText("Aucun espace vert pour le moment")).toBeVisible();
+
+    // L'administrateur retrouve l'espace dans les archives et le restaure
+    await page.getByRole("button", { name: "Espaces archivés" }).click();
+    const archives = page.getByRole("region", { name: "Espaces archivés" });
+    await archives.getByRole("button", { name: "Restaurer Parc E2E renommé" }).click();
+    await expect(page.getByRole("button", { name: "Modifier Parc E2E renommé" })).toBeVisible();
+    await expect(archives.getByText("Aucun espace archivé.")).toBeVisible();
+
+    // Archivé de nouveau puis supprimé définitivement, confirmation par le nom exact
+    await page.getByRole("button", { name: "Modifier Parc E2E renommé" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Archiver l'espace" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Oui, archiver" }).click();
+    await archives.getByRole("button", { name: "Supprimer définitivement Parc E2E renommé" }).click();
+    await archives.getByLabel(/Recopiez/).fill("Parc E2E renommé");
+    await archives.getByRole("button", { name: "Supprimer définitivement", exact: true }).click();
+    await expect(archives.getByText("Aucun espace archivé.")).toBeVisible();
   });
 
   test("la modale se ferme avec Échap et rend le focus", async ({ page }) => {

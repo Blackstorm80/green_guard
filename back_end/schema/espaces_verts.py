@@ -95,3 +95,5 @@ class EspaceVertRead(EspaceVertAgronomie):
     sensibilite: str = "aucune"
     # Plantation encore en place la plus récente : dérogation « jeunes plantations » si date_plantation est vide
     date_derniere_plantation: date | None = None
+    # Archivage : null = espace actif
+    archive_le: datetime | None = None

@@ -77,7 +77,7 @@ def vider_cache_meteo():
 def test_client_open_meteo_et_cache(monkeypatch):
     appels = []
 
-    def faux_get(url, params, timeout):
+    def faux_get(url, params, timeout, **_):
         appels.append(params)
         assert timeout == meteo_open_meteo.TIMEOUT_S
         return ReponseFictive({

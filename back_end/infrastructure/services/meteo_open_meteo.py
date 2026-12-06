@@ -20,9 +20,13 @@ from domain.ports.meteo import (
 
 logger = logging.getLogger(__name__)
 
+# Point d'accès gratuit : usage NON commercial uniquement (conditions d'Open-Meteo, environ 10 000 appels par jour).
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+# Point d'accès client des offres commerciales : mêmes paramètres et mêmes réponses, plus « apikey »
+# (https://open-meteo.com/en/pricing, vérifié le 2026-10-07).
+OPEN_METEO_URL_CLIENT = "https://customer-api.open-meteo.com/v1/forecast"
 TIMEOUT_S = 10
-# Cache par point arrondi (~10 km) : évite de dépasser le quota gratuit Open-Meteo
+# Cache par point arrondi (~10 km) : évite de dépasser le quota Open-Meteo
 # quand de nombreux espaces sont proches les uns des autres.
 CACHE_TTL_S = 15 * 60
 PRECISION_CACHE = 1
@@ -123,10 +127,38 @@ def _avec_cache(cle: tuple, charger, memoriser_echec: bool = False):
         return valeur
 
 
+def point_d_acces(cle_api: str | None) -> tuple[str, dict]:
+    """URL et paramètres d'authentification : point d'accès client avec la clé d'une offre commerciale, sinon
+    point d'accès gratuit (usage non commercial). Seule l'URL fixée ici est appelée (aucune URL fournie par un
+    utilisateur)."""
+    if cle_api:
+        return OPEN_METEO_URL_CLIENT, {"apikey": cle_api}
+    return OPEN_METEO_URL, {}
+
+
+def avertir_licence_meteo(journal: logging.Logger = logger) -> bool:
+    """Au démarrage, en production et sans clé : rappelle que l'API gratuite est réservée à un usage non commercial.
+    Renvoie True si l'avertissement a été émis."""
+    if settings.open_meteo_api_key or not settings.en_production:
+        return False
+    journal.warning(
+        "Open-Meteo : aucune clé (OPEN_METEO_API_KEY), point d'accès gratuit réservé à un usage NON commercial. "
+        "Une collectivité cliente ou un service vendu exige une offre commerciale (voir exploitation.md)."
+    )
+    return True
+
+
+def _sans_secret(texte: str, cle_api: str | None) -> str:
+    """Un message d'erreur de requests contient l'URL appelée, donc la clé : elle ne doit jamais être journalisée."""
+    return texte.replace(cle_api, "[masqué]") if cle_api else texte
+
+
 class OpenMeteoService(IMeteoService):
-    def __init__(self, fuseau_horaire: str | None = None):
+    def __init__(self, fuseau_horaire: str | None = None, cle_api: str | None = None):
         # Cumuls journaliers (pluie, ET0) calculés sur le jour du fuseau métier, comme le bilan
         self.fuseau_horaire = fuseau_horaire or settings.fuseau_horaire
+        self.cle_api = cle_api if cle_api is not None else settings.open_meteo_api_key
+        self.url, self._authentification = point_d_acces(self.cle_api)
 
     def recuperer_conditions_actuelles(self, latitude, longitude, maintenant: datetime) -> ConditionsMeteo:
         cle = (round(latitude, PRECISION_CACHE), round(longitude, PRECISION_CACHE))
@@ -145,12 +177,15 @@ class OpenMeteoService(IMeteoService):
 
     def _get(self, params: dict) -> dict:
         try:
-            response = requests.get(OPEN_METEO_URL, params=params, timeout=TIMEOUT_S)
+            response = requests.get(self.url, params={**params, **self._authentification}, timeout=TIMEOUT_S,
+                                    allow_redirects=False)
             response.raise_for_status()
             return response.json()
         except (requests.RequestException, ValueError) as exc:
-            logger.warning("Open-Meteo indisponible (%s, %s) : %s", params["latitude"], params["longitude"], exc)
-            raise MeteoIndisponibleError("Service météo indisponible") from exc
+            logger.warning("Open-Meteo indisponible (%s, %s) : %s", params["latitude"], params["longitude"],
+                           _sans_secret(str(exc), self.cle_api))
+            # Exception d'origine non chaînée : son message (URL avec la clé) ne doit pas remonter dans les traces
+            raise MeteoIndisponibleError("Service météo indisponible") from None
 
     def _appeler_serie(self, latitude: float, longitude: float, debut: date, fin: date) -> list[MeteoJournaliere]:
         # start_date/end_date sur l'API de prévision : jours passés (92 au plus) dans le fuseau métier

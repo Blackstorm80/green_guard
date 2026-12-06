@@ -41,6 +41,9 @@ services:
       FUSEAU_HORAIRE: ${FUSEAU_HORAIRE:-Europe/Paris} # jour du bilan hydrique et de la météo journalière
       VIGIEAU_URL: ${VIGIEAU_URL:-https://api.vigieau.gouv.fr/api/zones}  # mode sécheresse (niveau par espace)
       VIGIEAU_TIMEOUT_S: ${VIGIEAU_TIMEOUT_S:-10}
+      ENVIRONNEMENT: ${ENVIRONNEMENT:-production}   # production | developpement | test
+      OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}   # offre commerciale Open-Meteo (vide : usage non commercial)
+      SENTRY_DSN: ${SENTRY_DSN:-}                   # suivi des erreurs Sentry/GlitchTip (vide : désactivé)
       LOG_FORMAT: json
       ENABLE_SCHEDULER: "false"               # le job tourne dans le service worker (ADR-5)
     depends_on:

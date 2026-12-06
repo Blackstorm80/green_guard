@@ -2,7 +2,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from domain.logic.clustering import nommer_zones, regrouper
-from domain.models import ClusteringConfig, EspaceVert, ZoneIntelligente
+from domain.models import ESPACE_ACTIF, ClusteringConfig, EspaceVert, ZoneIntelligente
 from infrastructure.services.capteur_hybrid_service import CapteurHybridService
 
 N_CLUSTERS_PAR_DEFAUT = 5
@@ -26,7 +26,8 @@ def _sante_moyenne(espaces: list[EspaceVert], sante_par_espace: dict[int, float 
 def reconstruire_zones(db: Session, organisation_id: int) -> list[ZoneIntelligente]:
     """Remplace les zones de l'organisation par un nouveau regroupement de ses espaces."""
     espaces = (
-        db.query(EspaceVert).filter(EspaceVert.organisation_id == organisation_id).order_by(EspaceVert.id).all()
+        db.query(EspaceVert).filter(EspaceVert.organisation_id == organisation_id, ESPACE_ACTIF)
+        .order_by(EspaceVert.id).all()
     )
     if not espaces:
         raise ValueError("Aucun espace vert à regrouper.")

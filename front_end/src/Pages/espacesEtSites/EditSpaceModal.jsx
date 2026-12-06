@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Archive } from "lucide-react";
 import { api } from "../../services/api";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
@@ -40,7 +40,7 @@ export default function EditSpaceModal({ espace, onClose, onSuccess }) {
   const [valeurs, setValeurs] = useState(() => valeursInitiales(espace));
   const [erreur, setErreur] = useState("");
   const [envoi, setEnvoi] = useState(false);
-  const [confirmerSuppression, setConfirmerSuppression] = useState(false);
+  const [confirmerArchivage, setConfirmerArchivage] = useState(false);
   const onChange = (e) => setValeurs((v) => ({ ...v, [e.target.name]: e.target.value }));
   const lie = { valeurs, onChange };
 
@@ -68,11 +68,11 @@ export default function EditSpaceModal({ espace, onClose, onSuccess }) {
     }
   };
 
-  const supprimer = async () => {
+  const archiver = async () => {
     setErreur("");
     setEnvoi(true);
     try {
-      await api.deleteEspace(espace.id);
+      await api.archiverEspace(espace.id);
       onSuccess();
     } catch (err) {
       setErreur(err.message);
@@ -123,15 +123,17 @@ export default function EditSpaceModal({ espace, onClose, onSuccess }) {
         {erreur && <Alert ton="danger">{erreur}</Alert>}
 
         <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-          {confirmerSuppression ? (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmer la suppression">
-              <span className="text-sm font-semibold text-danger">Supprimer définitivement cet espace et ses mesures ?</span>
-              <Button variante="danger" taille="sm" onClick={supprimer} chargement={envoi}>Oui, supprimer</Button>
-              <Button variante="fantome" taille="sm" onClick={() => setConfirmerSuppression(false)}>Non</Button>
+          {confirmerArchivage ? (
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmer l'archivage">
+              <span className="text-sm font-semibold text-warning">
+                Archiver cet espace ? Il sort des listes et des calculs ; son historique et le registre sont conservés.
+              </span>
+              <Button variante="danger" taille="sm" onClick={archiver} chargement={envoi}>Oui, archiver</Button>
+              <Button variante="fantome" taille="sm" onClick={() => setConfirmerArchivage(false)}>Non</Button>
             </div>
           ) : (
-            <Button variante="fantome" icone={Trash2} onClick={() => setConfirmerSuppression(true)} className="text-danger hover:text-danger">
-              Supprimer l'espace
+            <Button variante="fantome" icone={Archive} onClick={() => setConfirmerArchivage(true)} className="text-danger hover:text-danger">
+              Archiver l'espace
             </Button>
           )}
           <div className="flex flex-col-reverse gap-3 sm:flex-row">

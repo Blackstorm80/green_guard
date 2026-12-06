@@ -7,6 +7,12 @@ from api.deps.auth import exiger_role, get_current_user
 from api.v1.endpoints.meteo import ERREUR_METEO, get_meteo_service
 from application.dto.conversion import SimulationConversionDTO
 from application.dto.prevision import PrevisionDTO
+from application.use_cases.archivage import (
+    EspaceNonArchiveError,
+    archiver_espace,
+    restaurer_espace,
+    supprimer_espace_definitivement,
+)
 from application.use_cases.bilans_hydriques import historique_des_bilans
 from application.use_cases.conversion import simulation_conversion_espace
 from application.use_cases.prevision import prevision_de_l_espace
@@ -15,6 +21,7 @@ from config import settings
 from domain import models
 from domain.logic.canicule import seuil_canicule
 from domain.logic.droits import ROLES_GESTION
+from domain.logic.exploitation import SuppressionDefinitiveRefusee
 from domain.logic.prevision import PrevisionImpossibleError, PrevisionMeteoIncompleteError
 from domain.logic.secheresse import regles_depuis_parametres
 from domain.ports.meteo import IMeteoService, MeteoIndisponibleError
@@ -30,9 +37,12 @@ router = APIRouter()
 gestionnaire = exiger_role(*ROLES_GESTION)
 
 
-def _espace_de_l_organisation(espace_id: int, db: Session, user: models.User) -> models.EspaceVert:
-    """404 aussi bien pour un espace inexistant que pour celui d'une autre organisation (pas de fuite d'existence)."""
-    espace = EspaceVertRepositoryImpl(db).get_pour_organisation(espace_id, user.organisation_id)
+def _espace_de_l_organisation(espace_id: int, db: Session, user: models.User,
+                              inclure_archives: bool = False) -> models.EspaceVert:
+    """404 aussi bien pour un espace inexistant que pour celui d'une autre organisation (pas de fuite d'existence).
+    Un espace archivé répond 404 partout, sauf pour sa restauration et sa suppression définitive."""
+    espace = EspaceVertRepositoryImpl(db).get_pour_organisation(espace_id, user.organisation_id,
+                                                                inclure_archives=inclure_archives)
     if espace is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Espace vert introuvable")
     return espace
@@ -40,8 +50,14 @@ def _espace_de_l_organisation(espace_id: int, db: Session, user: models.User) ->
 
 @router.get("/", response_model=list[EspaceVertRead])
 def get_espaces_verts(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    """Patrimoine de l'organisation de l'utilisateur connecté."""
+    """Patrimoine actif de l'organisation de l'utilisateur connecté (espaces archivés exclus)."""
     return EspaceVertRepositoryImpl(db).list_par_organisation(current_user.organisation_id)
+
+
+@router.get("/archives", response_model=list[EspaceVertRead])
+def get_espaces_archives(db: Session = Depends(get_db), current_user: models.User = Depends(gestionnaire)):
+    """Espaces archivés de l'organisation (gestionnaire, admin), du plus récemment archivé au plus ancien."""
+    return EspaceVertRepositoryImpl(db).list_archives_par_organisation(current_user.organisation_id)
 
 
 @router.post("/", response_model=EspaceVertRead, status_code=status.HTTP_201_CREATED)
@@ -149,9 +165,39 @@ def update_espace_vert(
 
 @router.delete("/{espace_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_espace_vert(
+    espace_id: int,
+    definitif: bool = Query(False, description="Suppression définitive (admin, espace déjà archivé) au lieu de "
+                                               "l'archivage."),
+    confirmation: str | None = Query(None, max_length=200,
+                                     description="Suppression définitive : nom exact de l'espace."),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(gestionnaire),
+):
+    """Archive l'espace (gestionnaire, admin) : il sort des listes et des calculs, son historique est conservé.
+
+    `definitif=true` : suppression définitive de l'espace et de tout son historique (mesures, bilans, arrosages,
+    registre sécheresse), réservée à l'administrateur, sur un espace déjà archivé, confirmée par son nom exact.
+    """
+    repo = EspaceVertRepositoryImpl(db)
+    if not definitif:
+        archiver_espace(_espace_de_l_organisation(espace_id, db, current_user), repo)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    espace = _espace_de_l_organisation(espace_id, db, current_user, inclure_archives=True)
+    try:
+        supprimer_espace_definitivement(espace, current_user.role, confirmation, repo)
+    except SuppressionDefinitiveRefusee as exc:
+        raise HTTPException(status_code=exc.code_http, detail=str(exc)) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{espace_id}/restaurer", response_model=EspaceVertRead)
+def restaurer_espace_vert(
     espace_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(gestionnaire)
 ):
-    espace = _espace_de_l_organisation(espace_id, db, current_user)
-    db.delete(espace)
-    db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    """Restaure un espace archivé (gestionnaire, admin) : il revient dans les listes et les calculs ; le worker
+    rattrape ses bilans manquants (92 jours au plus) à son passage suivant."""
+    espace = _espace_de_l_organisation(espace_id, db, current_user, inclure_archives=True)
+    try:
+        return restaurer_espace(espace, EspaceVertRepositoryImpl(db))
+    except EspaceNonArchiveError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None

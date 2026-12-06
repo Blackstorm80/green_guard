@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { 
-  Search, Plus, MapPin, Leaf, LayoutGrid, List, Layers, RefreshCw
+  Search, Plus, MapPin, Leaf, LayoutGrid, List, Layers, RefreshCw, Archive
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -9,12 +9,18 @@ import { peut } from "../../lib/referentiels";
 import { PastilleVigieau } from "../../components/secheresse/PastilleVigieau";
 import AddSpaceModal from "./AddSpaceModal";
 import EditSpaceModal from "./EditSpaceModal"; // 1. Importer le nouveau composant
+import EspacesArchives from "./EspacesArchives";
 
 export default function EspacesSites() {
   useTitrePage("Espaces et zones");
   const { user } = useAuth();
   // Lecteur et technicien consultent le patrimoine sans le modifier
   const peutGerer = peut(user, "gestion");
+  // Vue des espaces archivés (restauration, suppression définitive) : administrateur
+  const voitArchives = peut(user, "suppression_definitive");
+  const [afficherArchives, setAfficherArchives] = useState(false);
+  // Incrémenté après un archivage : la liste des archives est rechargée
+  const [versionArchives, setVersionArchives] = useState(0);
   const [espaces, setEspaces] = useState([]);
   const [clusters, setClusters] = useState([]);
   const [secheresse, setSecheresse] = useState({});
@@ -128,6 +134,18 @@ export default function EspacesSites() {
           <span>{releveVigieau.enCours ? "Relevé…" : "Actualiser VigiEau"}</span>
         </button>
 
+        {voitArchives && (
+          <button
+            type="button"
+            aria-pressed={afficherArchives}
+            onClick={() => setAfficherArchives((v) => !v)}
+            className="hidden md:flex items-center gap-2 bg-surface-raised hover:bg-surface-strong text-fg px-5 py-2 rounded-xl font-bold transition-all"
+          >
+            <Archive size={18} aria-hidden />
+            <span>Espaces archivés</span>
+          </button>
+        )}
+
         <button 
           onClick={() => setIsAddModalOpen(true)}
           className="hidden md:flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-accent px-5 py-2 rounded-xl font-bold transition-all shadow-lg"
@@ -137,6 +155,8 @@ export default function EspacesSites() {
         </button>
         </div>}
       </div>
+
+      {voitArchives && afficherArchives && <EspacesArchives key={versionArchives} onRestaure={chargerDonnees} />}
 
       {/* SECTION DES JAUGES DE CLUSTERS (inchangée) ... */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -282,6 +302,7 @@ export default function EspacesSites() {
           onClose={() => setIsEditModalOpen(false)}
           onSuccess={() => {
             chargerDonnees();
+            setVersionArchives((v) => v + 1);
             setIsEditModalOpen(false);
           }}
         />

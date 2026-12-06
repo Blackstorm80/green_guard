@@ -33,12 +33,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
   avant et après conversion vers prairie, massif sec ou arbustes paillés, coefficients WUCOLS, m³ et €/an ; ET0 des
   bilans conservés si au moins 300 jours, sinon `et0_annuelle_defaut_mm`, défaut 750 mm/an). Front : champ
   « Public sensible à la chaleur » des espaces et bandeau « Épisode de chaleur prévu » du tableau de bord.
+- Exploitation (migration `0009_exploitation`) : archivage des espaces au lieu de la suppression (`archive_le` ;
+  `GET /espaces-verts/archives`, `POST /espaces-verts/{id}/restaurer` ; suppression définitive réservée à l'admin
+  avec `?definitif=true&confirmation=<nom>`) ; `mesures.source` (`modele`/`capteur`), une seule mesure « modèle »
+  par espace et par jour, mesure capteur de moins de 6 h préférée ; signal de vie du worker (`travaux_planifies`,
+  `GET /health/worker`, âge du dernier passage dans `/health/ready`) ; suivi des erreurs Sentry/GlitchTip
+  optionnel (`SENTRY_DSN`, sans données personnelles) ; clé Open-Meteo commerciale optionnelle
+  (`OPEN_METEO_API_KEY`). Front : « Archiver l'espace » et vue « Espaces archivés » de l'administrateur.
 
 ### Modifié
 - Migration `0002_organisations` : « Organisation par défaut » pour les données existantes ; rôles
   `manager` et `user` → `gestionnaire` ; l'ancien propriétaire d'un espace devient son créateur (`cree_par`).
 - L'inscription crée une nouvelle organisation dont le compte est administrateur (provisoire, avant l'invitation).
 - `GET /espaces-verts` : `user_id` remplacé par `organisation_id` et `cree_par`.
+- `DELETE /espaces-verts/{id}` archive l'espace (historique conservé) au lieu de le supprimer ; `GET /health/ready`
+  renvoie `{status, base, worker}` (`status` `degrade` si le worker est en retard, toujours 200).
 - `/vegetal/*` : ouvert au gestionnaire, limité au patrimoine de son organisation (et non plus à toute la base).
 - Alerte de stress critique envoyée aux membres actifs qui interviennent (admin, gestionnaire, technicien).
 

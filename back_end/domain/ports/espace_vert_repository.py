@@ -29,17 +29,24 @@ class IEspaceVertRepository(ABC):
     """Port d'accès aux espaces verts (seule interface de référence).
 
     Le périmètre est toujours l'organisation : tous ses membres partagent le même patrimoine.
+    Les espaces archivés (archive_le renseignée) sont exclus, sauf demande explicite.
     """
 
     @abstractmethod
     def get_by_id(self, espace_id: int) -> EspaceVert | None: ...
 
     @abstractmethod
-    def get_pour_organisation(self, espace_id: int, organisation_id: int) -> EspaceVert | None:
-        """Espace par id, uniquement s'il appartient à l'organisation."""
+    def get_pour_organisation(self, espace_id: int, organisation_id: int,
+                              inclure_archives: bool = False) -> EspaceVert | None:
+        """Espace par id, uniquement s'il appartient à l'organisation (et s'il est actif, sauf inclure_archives)."""
 
     @abstractmethod
-    def list_par_organisation(self, organisation_id: int) -> list[EspaceVert]: ...
+    def list_par_organisation(self, organisation_id: int) -> list[EspaceVert]:
+        """Espaces actifs de l'organisation."""
+
+    @abstractmethod
+    def list_archives_par_organisation(self, organisation_id: int) -> list[EspaceVert]:
+        """Espaces archivés de l'organisation, du plus récemment archivé au plus ancien."""
 
     @abstractmethod
     def list_resume_par_organisation(self, organisation_id: int) -> list["EspaceResume"]:
@@ -47,3 +54,7 @@ class IEspaceVertRepository(ABC):
 
     @abstractmethod
     def save(self, espace: EspaceVert) -> EspaceVert: ...
+
+    @abstractmethod
+    def supprimer_definitivement(self, espace: EspaceVert) -> None:
+        """Efface l'espace et, en cascade, son historique (réservé à l'administrateur, après archivage)."""

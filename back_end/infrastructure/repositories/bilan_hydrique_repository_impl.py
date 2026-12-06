@@ -4,7 +4,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from domain.logic.impact import JourBilan
-from domain.models import BilanHydriqueJournalier, EspaceVert
+from domain.models import ESPACE_ACTIF, BilanHydriqueJournalier, EspaceVert
 from domain.ports.bilan_hydrique_repository import IBilanHydriqueRepository
 
 
@@ -62,7 +62,7 @@ class BilanHydriqueRepositoryImpl(IBilanHydriqueRepository):
             self.db.query(b.espace_id, b.date, b.statut_hydrique, b.indice_stress, b.stress_sanitaire, b.et0_mm,
                           b.kl, b.pluie_efficace_mm, b.etc_mm, b.taw_mm, b.raw_mm, b.epuisement_debut_mm)
             .join(EspaceVert, EspaceVert.id == b.espace_id)
-            .filter(EspaceVert.organisation_id == organisation_id, b.date >= du, b.date <= au)
+            .filter(EspaceVert.organisation_id == organisation_id, ESPACE_ACTIF, b.date >= du, b.date <= au)
             .order_by(b.espace_id, b.date)
             .all()
         )

@@ -110,7 +110,13 @@ export const api = {
   getEspaceVertById: (id, signal) => request(`/espaces-verts/${id}`, { signal }),
   createEspace: (data) => request("/espaces-verts/", { method: "POST", body: data }),
   updateEspace: (id, data) => request(`/espaces-verts/${id}`, { method: "PUT", body: data }),
-  deleteEspace: (id) => request(`/espaces-verts/${id}`, { method: "DELETE" }),
+  // Archivage (gestionnaire, admin) : l'espace sort des listes et des calculs, son historique est conservé
+  archiverEspace: (id) => request(`/espaces-verts/${id}`, { method: "DELETE" }),
+  getEspacesArchives: (signal) => request("/espaces-verts/archives", { signal }),
+  restaurerEspace: (id) => request(`/espaces-verts/${id}/restaurer`, { method: "POST" }),
+  // Suppression définitive (admin, espace archivé) : confirmée par le nom exact de l'espace
+  supprimerEspaceDefinitivement: (id, confirmation) =>
+    request(`/espaces-verts/${id}${query({ definitif: true, confirmation })}`, { method: "DELETE" }),
   // Historique des bilans hydriques et de leurs termes (FAO-56), par date croissante ; jours ≤ 365
   getBilansEspace: (id, jours = 30, signal) => request(`/espaces-verts/${id}/bilans${query({ jours })}`, { signal }),
   // Prévision J..J+7 : réserve projetée, dates de bascule, décision (409 sans bilan récent, 502 sans météo)

@@ -13,6 +13,10 @@ os.environ["ENABLE_SCHEDULER"] = "false"
 # TestClient parle HTTP : un cookie Secure ne serait jamais renvoyé
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["ENABLE_DOCS"] = "true"
+# Aucun service externe réel : ni suivi des erreurs, ni clé météo commerciale lue depuis un .env local
+os.environ["ENVIRONNEMENT"] = "test"
+os.environ["SENTRY_DSN"] = ""
+os.environ["OPEN_METEO_API_KEY"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 

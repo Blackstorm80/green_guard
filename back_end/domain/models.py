@@ -25,6 +25,7 @@ from sqlalchemy.orm import column_property, relationship
 from domain.logic.canicule import AUCUNE as SENSIBILITE_AUCUNE
 from domain.logic.canicule import SENSIBILITES
 from domain.logic.droits import LECTEUR, ROLES, permissions_du_role
+from domain.logic.exploitation import SOURCE_MODELE, SOURCES_MESURE, STATUTS_PASSAGE
 from domain.logic.fao56 import reserve_utile_de_l_espace
 from domain.logic.plantations import EN_GARANTIE, STATUTS_PLANTATION, STATUTS_VIVANTS
 from domain.logic.secheresse import INCONNU, NIVEAUX, RESEAU, SOURCES_EAU
@@ -189,6 +190,9 @@ class EspaceVert(Base):
     # Public sensible à la chaleur qui fréquente l'espace (priorités canicule) : école, crèche, EHPAD…
     sensibilite = Column(String(20), nullable=False, default=SENSIBILITE_AUCUNE, server_default=SENSIBILITE_AUCUNE)
     cree_le = Column(DateTime(timezone=True), server_default=func.now())
+    # Archivage (au lieu de la suppression) : NULL = espace actif. Un espace archivé sort des listes et des
+    # calculs mais garde son historique (mesures, bilans, arrosages, registre sécheresse).
+    archive_le = Column(DateTime(timezone=True), nullable=True)
 
     organisation_id = Column(Integer, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
     # Historique seulement : l'espace appartient à l'organisation, pas à son créateur
@@ -238,6 +242,10 @@ class Plantation(Base):
     @property
     def espace_nom(self) -> str:
         return self.espace.nom
+
+
+# Filtre des espaces actifs (non archivés) : listes, calculs, worker
+ESPACE_ACTIF = EspaceVert.archive_le.is_(None)
 
 
 # Plantation encore en place la plus récente : dérogation « jeunes plantations » d'un espace sans date propre
@@ -293,8 +301,13 @@ class Capteur(Base):
 
 
 class Mesure(Base):
+    """Relevé d'un espace : « modele » (une ligne par espace et par jour, mise à jour à chaque passage du job)
+    ou « capteur » (capteur de terrain, préférée tant qu'elle a moins de 6 h)."""
     __tablename__ = "mesures"
-    __table_args__ = (Index("ix_mesures_espace_timestamp", "espace_id", "timestamp"),)
+    __table_args__ = (
+        Index("ix_mesures_espace_timestamp", "espace_id", "timestamp"),
+        CheckConstraint(_in("source", SOURCES_MESURE), name="source"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     espace_id = Column(Integer, ForeignKey("espaces_verts.id", ondelete="CASCADE"), nullable=False)
@@ -303,6 +316,7 @@ class Mesure(Base):
     humidite_air = Column(Float)
     co2 = Column(Float, nullable=True)
     timestamp = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    source = Column(String(20), nullable=False, default=SOURCE_MODELE, server_default=SOURCE_MODELE)
 
     espace = relationship("EspaceVert", back_populates="mesures")
 
@@ -433,3 +447,21 @@ class Intervention(Base):
             return ("Niveau VigiEau indisponible au moment de l'arrosage : vérifiez qu'il respectait l'arrêté "
                     "sécheresse en vigueur.")
         return None
+
+
+# 6. EXPLOITATION
+class TravailPlanifie(Base):
+    """Signal de vie d'une tâche planifiée (une ligne par tâche, mise à jour à chaque passage du worker).
+
+    Table de l'instance, sans organisation : les compteurs portent sur toutes les organisations.
+    """
+    __tablename__ = "travaux_planifies"
+    __table_args__ = (CheckConstraint(_in("dernier_statut", STATUTS_PASSAGE), name="dernier_statut"),)
+
+    nom = Column(String(80), primary_key=True)
+    dernier_debut = Column(DateTime(timezone=True), nullable=True)
+    derniere_fin = Column(DateTime(timezone=True), nullable=True)
+    dernier_statut = Column(String(20), nullable=True)
+    espaces_traites = Column(Integer, nullable=False, default=0, server_default="0")
+    espaces_ignores = Column(Integer, nullable=False, default=0, server_default="0")
+    message = Column(String(500), nullable=True)
