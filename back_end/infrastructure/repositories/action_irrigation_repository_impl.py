@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
-from domain.models import ActionIrrigation, EspaceVert, Intervention
+from domain.models import ESPACE_ACTIF, ActionIrrigation, EspaceVert, Intervention
 from domain.ports.action_irrigation_repository import IActionIrrigationRepository
 
 
@@ -42,7 +42,7 @@ class ActionIrrigationRepositoryImpl(IActionIrrigationRepository):
             # Défense en profondeur : l'intervention d'origine doit porter sur le même espace
             .outerjoin(Intervention, and_(Intervention.id == ActionIrrigation.intervention_id,
                                           Intervention.espace_id == ActionIrrigation.espace_id))
-            .filter(EspaceVert.organisation_id == organisation_id,
+            .filter(EspaceVert.organisation_id == organisation_id, ESPACE_ACTIF,
                     ActionIrrigation.timestamp >= debut, ActionIrrigation.timestamp < fin)
             .order_by(ActionIrrigation.espace_id, ActionIrrigation.timestamp)
             .all()

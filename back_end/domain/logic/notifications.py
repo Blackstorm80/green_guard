@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 
 from domain.logic.prevision import formater_jour
+from domain.logic.secheresse import LIBELLES_NIVEAU, RANG_NIVEAU
 
 PLANIFIER_ARROSAGE = "planifier_arrosage"
 VOIR = "voir"
@@ -20,6 +21,9 @@ ACTIONS = (PLANIFIER_ARROSAGE, VOIR)
 STRESS_HYDRIQUE = "stress_hydrique"
 ARROSAGE_A_PREVOIR = "arrosage_a_prevoir"
 TYPES_ARROSAGE = (STRESS_HYDRIQUE, ARROSAGE_A_PREVOIR)
+# Informations du recalcul automatique : découpage des zones modifié, niveau sécheresse d'un espace changé
+ZONES_MODIFIEES = "zones_modifiees"
+NIVEAU_SECHERESSE = "niveau_secheresse"
 
 DUREE_REPORT = timedelta(hours=24)
 # Heure de début d'un arrosage planifié depuis une alerte (heure locale) : tôt le matin, l'évaporation est
@@ -73,3 +77,11 @@ def description_arrosage_planifie(date_limite: date, aujourd_hui: date, conseil_
 def en_utc(moment: datetime) -> datetime:
     """Instant avec fuseau : SQLite renvoie les instants sans fuseau (enregistrés en UTC)."""
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def message_changement_niveau(nom_espace: str, avant: str, apres: str) -> str:
+    """« Square Gare : niveau sécheresse passé de vigilance à alerte renforcée (restrictions renforcées). »"""
+    renforcees = RANG_NIVEAU.get(apres, 0) > RANG_NIVEAU.get(avant, 0)
+    sens = "restrictions renforcées" if renforcees else "restrictions allégées"
+    return (f"{nom_espace} : niveau sécheresse passé de {LIBELLES_NIVEAU.get(avant, avant)} à "
+            f"{LIBELLES_NIVEAU.get(apres, apres)} ({sens}).")

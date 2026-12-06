@@ -1,6 +1,6 @@
 # Documentation technique du back-end GreenGuard
 
-> À jour au 2026-10-07 (phase 3, multi-organisations ; comptabilité de l'eau et rapport d'impact). Le **contrat d'API de référence** est le schéma OpenAPI
+> À jour au 2026-10-07 (phase 3, multi-organisations ; comptabilité de l'eau et rapport d'impact ; priorités canicule et simulateur de conversion). Le **contrat d'API de référence** est le schéma OpenAPI
 > généré par FastAPI : `http://localhost:8000/docs` (Swagger) ou `/openapi.json`, servis
 > uniquement si `ENABLE_DOCS=true` (développement ; 404 sinon).
 
@@ -10,7 +10,7 @@ Architecture en couches (Onion) : les dépendances vont toujours vers le domaine
 
 | Couche | Dossier | Rôle |
 |---|---|---|
-| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, mode sécheresse, plantations et taux de reprise, tournée d'arrosage, comptabilité de l'eau et impact, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
+| Domaine | `domain/logic/`, `domain/ports/`, `domain/models.py` | Calculs purs (moteur hydrique FAO-56, bilan hydrique, prévision à 7 jours et décision, mode sécheresse, plantations et taux de reprise, tournée d'arrosage, comptabilité de l'eau et impact, priorités canicule, simulateur de conversion, stress, clustering, arrosage, carbone, droits par rôle, slugs d'organisation) et interfaces (ports) |
 | Application | `application/use_cases/`, `application/dto/` | Orchestration des cas d'usage, objets de sortie |
 | Infrastructure | `infrastructure/` | Base de données, repositories, services externes (Open-Meteo), job planifié, logs |
 | API | `api/`, `schema/`, `main.py` | Routes FastAPI, authentification, middlewares, schémas de validation |
@@ -32,13 +32,15 @@ back_end/
 ├── application/use_cases/       # capteurs, interventions, zones, météo, végétal, bilans journaliers (génération,
 │                                # rattrapage), bilans hydriques (historique, diagnostic expliqué), prévision, organisations,
 │                                # sécheresse, plantations, tournées, notifications (alertes actionnables), point du matin,
-│                                # impact (rapport, bulletin mensuel)
+│                                # impact (rapport, bulletin mensuel), canicule (épisode de chaleur, espaces prioritaires),
+│                                # conversion (simulateur)
 ├── domain/logic/                # fao56 (moteur hydrique), bilan_hydrique, prevision (7 jours, décision), stress_sanitaire,
 │                                # arrosage, bilan_carbone, clustering,
 │                                # droits (rôles → permissions), organisations (slug, nom par défaut), secheresse,
 │                                # plantations (garantie, taux de reprise), tournees (priorités, rotations, plus proche voisin),
 │                                # notifications (action proposée, zone, report), point_du_matin (rédaction de l'e-mail),
 │                                # impact (besoin, volumes, économies, climat constant, énergie de rafraîchissement, bulletin)
+│                                # canicule (sensibilité, vigilance J..J+2), conversion (couverts WUCOLS, besoin annuel)
 ├── infrastructure/
 │   ├── database.py              # Moteur SQLAlchemy, convention de nommage des contraintes
 │   ├── rls.py                   # Contexte d'organisation des transactions PostgreSQL (Row Level Security)
@@ -62,21 +64,21 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 |---|---|---|---|
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
 | `/users` | connecté | connecté (soi-même) | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`, `point_du_matin`), `PUT /me/preferences` (`point_du_matin` : point du matin par e-mail, tous les rôles ; `null` ou absent : inchangé), `GET /me/notifications?limit=10` (mêmes champs que `GET /notifications/`) |
-| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L ; les clés `secheresse` et `impact` y sont ignorées et conservées) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
-| `/espaces-verts` | connecté | gestionnaire | CRUD complet (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) |
+| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L, `seuil_canicule_c` de 25 à 45 °C (défaut 33), `et0_annuelle_defaut_mm` de 300 à 2 000 mm (défaut 750) ; les clés `secheresse` et `impact` y sont ignorées et conservées) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
+| `/espaces-verts` | connecté | gestionnaire | CRUD ; `DELETE /{id}` **archive** l'espace (`archive_le` ; historique, bilans, arrosages et registre conservés ; il sort des listes et des calculs), `GET /archives` et `POST /{id}/restaurer` (gestionnaire), `DELETE /{id}?definitif=true&confirmation=<nom exact>` : suppression définitive réservée à l'admin, sur un espace archivé (403 / 409 / 422) ; champs (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative, `sensibilite` `aucune`/`ecole`/`creche`/`ehpad`/`hopital`/`autre` (défaut `aucune`, jamais vide)) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision, `temperature_max_c` par jour et `canicule` ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) ; `POST /{id}/simulation-conversion` `{couvert_cible}` (gestionnaire) et `GET /{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris) : simulateur de conversion, calcul seul (§ 4) |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
 | `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
-| `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
+| `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements, `canicule` ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
 | `/zones` | connecté | gestionnaire | `GET /`, `POST /clustering/rebuild` |
-| `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage), `date_calcul`, météo extérieure) |
+| `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage, `prioritaire_canicule`), `date_calcul`, météo extérieure, `canicule` : « épisode de chaleur prévu » et espaces prioritaires) |
 | `/interventions` | connecté | technicien (création, suivi) ; gestionnaire (suppression) | `GET /urgent`, CRUD ; un arrosage terminé avec un volume est compté dans le bilan (`arrosage_compte_mm` en lecture, § 4) ; un arrosage interdit par l'arrêté sécheresse est refusé (**409**, motif dans `detail`), sinon son registre est figé (`realisee_par`, `secheresse_*`, `avertissement_secheresse`) |
-| `/secheresse` | connecté | voir colonne Contenu | `GET /etat` (tout membre : niveau VigiEau du jour par espace, par priorité d'arrosage, et synthèse) ; `POST /actualiser` (gestionnaire, admin : relevé immédiat) ; `GET /registre?du&au` (CSV ; gestionnaire, admin **et lecteur**, technicien exclu ; dates de 2000-01-01 à 2100-12-31, 3 ans au plus) |
+| `/secheresse` | connecté | voir colonne Contenu | `GET /etat` (tout membre : niveau VigiEau du jour par espace, par priorité d'arrosage, canicule d'abord, synthèse et `canicule`) ; `POST /actualiser` (gestionnaire, admin : relevé immédiat) ; `GET /registre?du&au` (CSV ; gestionnaire, admin **et lecteur**, technicien exclu ; dates de 2000-01-01 à 2100-12-31, 3 ans au plus) |
 | `/impact` | connecté (lecteur compris) | — | `GET /?du&au` (comptabilité de l'eau de la période : synthèse de l'organisation, chaque chiffre avec `methode` et `fiabilite`, détail par espace ; défaut du 1er janvier à aujourd'hui, `au` ramené à aujourd'hui, 3 ans au plus) ; `GET /bulletin?mois=AAAA-MM` (bulletin pour l'élu : 4 chiffres clés, phrases, comparaison au mois précédent ; défaut : mois précédent ; mois futur 422) ; 30 lectures par utilisateur et par minute, rapport et bulletin confondus (429 et `Retry-After` au-delà) ; § 4 |
 | `/notifications` | connecté (les siennes) | connecté (les siennes) ; planifier : technicien | `GET /?reportees=false&limite=200` (les plus récentes d'abord : `espace_id`, `espace_nom`, `zone` de regroupement, `action_possible` `planifier_arrosage`/`voir`/`null`, `arrosage_en_attente`, `reporte_jusqu_au`, `is_read`, `created_at` ; alertes reportées omises sauf `reportees=true`) ; `POST /{id}/mark-as-read` ; `POST /tout-marquer-lu` (`{marquees}`) ; `POST /{id}/reporter` (masque 24 h, `{notification, reportees}`) ; `POST /{id}/planifier` (technicien, 201 : `{intervention, notification}` ; 409 si l'action n'est plus proposée ou si l'arrêté l'interdit, motif dans `detail`) ; `POST /desabonnement` (**public**, `{jeton}` du lien de l'e-mail, 400 si invalide ou expiré, 20 essais par IP et par 10 min) ; § 4 |
 | `/catalogue` | connecté | — | `GET /plantes`, `GET /auxiliaires` (pagination `offset`/`limit`) |
 | `/meteo` | connecté | — | `GET /actuelle?lat&lon`, `GET /{ville}` |
 | `/vegetal` | gestionnaire | — | `GET /etat-global`, `GET /impact-carbone` (patrimoine de l'organisation) |
-| `/health` | public / connecté | — | `GET /live`, `GET /ready` (base), `POST /diagnostic` (lecture seule : statut, message, `explication` calculée, `dose_recommandee`, `conseil_arrosage`, mesures et termes du dernier bilan) |
+| `/health` | public / connecté | admin (`/worker`) | `GET /live`, `GET /ready` (base et signal de vie du worker : `status` `ok`/`degrade`, `worker.age_secondes` ; 200 même dégradé, 503 si la base est injoignable), `GET /worker` (détail du dernier passage ; compteurs et message au superadmin seulement), `POST /diagnostic` (lecture seule : statut, message, `explication` calculée, `dose_recommandee`, `conseil_arrosage`, mesures et termes du dernier bilan) |
 
 « gestionnaire » se lit « gestionnaire ou admin », « technicien » « technicien, gestionnaire ou admin ».
 
@@ -241,7 +243,7 @@ Le front pré-remplit le volume d'un arrosage déclenché depuis le tableau de b
   d'Open-Meteo (`daily=et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max`,
   `timezone=FUSEAU_HORAIRE`, `forecast_days=8` : le premier jour renvoyé est aujourd'hui, il en faut donc
   8 pour couvrir J..J+7). Même cache par point (~10 km, 15 min) et même verrou anti-appels concurrents
-  que les conditions du jour, délai d'attente de 10 s ; la clé de cache contient le **jour métier**, si bien
+  que les conditions du jour, délai d'attente de 10 s ; `temperature_2m_max` est lue aussi (vigilance canicule) : une température absente ou hors de -60..60 °C est ignorée (`null`) sans rendre la prévision inexploitable ; la clé de cache contient le **jour métier**, si bien
   qu'une prévision mise en cache avant minuit n'est pas resservie le lendemain. Un **échec est mémorisé
   60 s** pour ce point, afin qu'un fournisseur en panne ne coûte pas un délai d'attente à chaque lecture du
   tableau de bord. Les valeurs reçues sont contrôlées (nombres finis ; ET0 de 0 à 30 mm, pluie de 0 à
@@ -357,8 +359,8 @@ registre prêt pour un contrôle.
   calendrier : la dérogation cesse le jour du N-ième anniversaire de la plantation.
 - **Évaluation** : `autorise` (à l'heure locale évaluée), `interdit_toute_la_journee`, `plage_interdite`
   (« 11:00–18:00 »), `motif` (phrase), `derogation` (texte ou `null`). Priorité de l'eau
-  (`priorite_secheresse`) : 1 jeunes plantations, 2 arbres (type `Rue`, `Arbres`), 3 massifs (`Jardin`,
-  `Massif`), 4 gazons et autres. Approximation : la végétation réelle n'est pas modélisée, un parc arboré
+  (`priorite_secheresse`) : 0 public sensible en vigilance canicule (§ Priorités canicule), 1 jeunes
+  plantations, 2 arbres (type `Rue`, `Arbres`), 3 massifs (`Jardin`, `Massif`), 4 gazons et autres. Approximation : la végétation réelle n'est pas modélisée, un parc arboré
   est classé « gazons et autres » (un champ « végétation dominante » affinerait ce classement).
 - **Date de plantation** : refusée dans le futur (422, un jour de marge pour le fuseau) : une erreur de
   saisie (2062 pour 2026) priverait sinon l'espace de sa dérogation sans le signaler. Espace sans date de
@@ -448,8 +450,8 @@ registre prêt pour un contrôle.
 - **Dose** (`litres`, `mm`, `minutes`) : retour à la capacité au champ à la fin de la journée (projection du jour
   de la prévision), sinon dose du dernier bilan ; litres `null` sans surface (arrêt compté à 0 dans le volume
   et signalé).
-- **Priorité** : priorité sécheresse de l'eau (1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres :
-  la « sensibilité »), puis criticité (0 critique aujourd'hui, 1 à arroser aujourd'hui, 2 demain au plus tard),
+- **Priorité** : priorité sécheresse de l'eau (0 public sensible en vigilance canicule, 1 jeunes plantations,
+  2 arbres, 3 massifs, 4 gazons et autres ; § Priorités canicule), puis criticité (0 critique aujourd'hui, 1 à arroser aujourd'hui, 2 demain au plus tard),
   puis réserve la plus basse.
 - **Rotations** : capacité de la tonne à eau `capacite_citerne_l` (paramètre de requête, sinon
   `organisations.parametres.capacite_citerne_l`, sinon aucune : une seule rotation). Les arrêts remplissent la
@@ -546,6 +548,73 @@ fiabilité : `mesure` (volumes saisis), `calcul` (moteur FAO-56 et météo, ou d
 - **Isolation** : espaces, bilans et arrosages filtrés sur l'organisation (et RLS PostgreSQL des tables
   existantes) ; aucune nouvelle table, aucune migration (paramètres dans la colonne JSON existante).
 
+### Priorités canicule
+`domain/logic/canicule.py` (calcul pur), `application/use_cases/canicule.py`. Objectif : réserver l'eau, pendant
+une vague de chaleur, aux espaces fréquentés par les publics les plus exposés.
+
+- **Sensibilité d'usage** (`espaces_verts.sensibilite`, migration `0008_canicule_sensibilite`, saisie manuelle) :
+  `aucune` (défaut), `ecole`, `creche`, `ehpad`, `hopital`, `autre`. Aucune valeur n'est devinée (les espaces
+  existants reçoivent `aucune`).
+- **Vigilance** : température maximale prévue au point de l'espace (`temperature_2m_max` de la prévision à
+  7 jours, même cache par point) au moins égale au seuil de l'organisation (`organisations.parametres.
+  seuil_canicule_c`, défaut **33 °C**, de 25 à 45 ; valeur illisible en base : défaut) **aujourd'hui, demain ou
+  après-demain** (J..J+2). Le défaut est un ordre de grandeur des seuils de température maximale du dispositif
+  national de vigilance canicule (de l'ordre de 31 à 36 °C selon le département) : à aligner sur le seuil du
+  département. Écart assumé : une seule journée suffit (pas de moyenne sur trois jours ni de température
+  minimale), c'est une alerte d'anticipation, pas la vigilance officielle.
+- **Priorité** : un espace sensible en vigilance prend la priorité sécheresse **0** (« Public sensible
+  (canicule) »), avant les jeunes plantations : tournée du jour (premier plein de la citerne), tri de
+  `GET /secheresse/etat` et champ `secheresse` du tableau de bord. La chaleur ne change ni la décision
+  d'arrosage, ni la dose, ni les restrictions : un arrosage interdit le reste.
+- **Exposition** : `GET /espaces-verts/{id}/prevision` : `jours[].temperature_max_c` et `canicule` (`texte`,
+  `jour`, `temperature_max_c`, `jour_le_plus_chaud`, `jours`, `seuil_c`, `sensibilite`, `sensibilite_libelle`,
+  `prioritaire`), `null` sans chaleur au seuil. Tableau de bord, tournée et état sécheresse : `canicule`
+  (`texte` « Épisode de chaleur prévu : 36,5 °C attendus demain (seuil 33 °C). 2 espace(s) fréquenté(s) par
+  un public sensible à arroser en priorité : … », `jour`, `temperature_max_c`, `jour_le_plus_chaud`, `seuil_c`,
+  `espaces_concernes`, `espaces_prioritaires[]` du plus chaud au moins chaud, `methode`), `null` sans épisode.
+  Arrêts de la tournée : `sensibilite`, `sensibilite_libelle`, `prioritaire_canicule`, `temperature_max_c`.
+- **Appels météo** : tableau de bord et tournée lisent la prévision des espaces qui ont un bilan FAO-56 **ou** un
+  public sensible (un espace sensible sans bilan est signalé quand même) ; l'état sécheresse ne la lit que pour
+  les espaces sensibles (aucun appel sans espace sensible). Au premier échec du fournisseur, les espaces suivants
+  ne sont pas interrogés ; la vigilance est alors absente et c'est signalé (avertissement de la tournée et de
+  l'état sécheresse).
+- **Isolation** : calculée sur les espaces de l'organisation seulement ; aucune nouvelle table (la colonne est
+  couverte par la RLS de `espaces_verts`).
+
+### Simulateur de conversion
+`domain/logic/conversion.py` (calcul pur), `application/use_cases/conversion.py`,
+`POST /espaces-verts/{id}/simulation-conversion` (`{couvert_cible}`, gestionnaire et admin) et
+`GET /espaces-verts/{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris ; mêmes chiffres).
+Calcul seul : rien n'est enregistré, l'espace n'est pas modifié. Couvert inconnu, champ en trop ou couvert
+absent : 422 ; espace d'une autre organisation : 404.
+
+- **Couverts cibles et KL** (catégories WUCOLS, université de Californie à Davis ; méthode Costello, Matheny et
+  Clark, 2000 ; **à faire valider par un agronome**, le climat californien n'étant pas le nôtre) : `gazon` 0,8
+  (catégorie élevée 0,7–0,9) ; `prairie_fauche_tardive` 0,4 (bas de la catégorie modérée 0,4–0,6) ;
+  `paillage_arbustif` 0,35 (arbustes sur paillage, entre modérée et faible) ; `massif_sec` 0,3 (vivaces
+  méditerranéennes, haut de la catégorie faible 0,1–0,3). KL actuel : `coefficient_cultural` de l'espace.
+- **Besoin annuel** (méthode WUCOLS) : `mm/an = ET0 annuelle × KL` ; `m³/an = mm × surface ÷ efficacité ÷ 1 000`
+  (efficacité selon `type_irrigation`, § Dose recommandée). La pluie n'est **pas** déduite : besoin brut d'un
+  arrosage qui couvrirait seul l'évapotranspiration, majorant du volume réellement versé ; l'économie relative
+  `economie_pct = 1 − KL cible ÷ KL actuel` ne dépend ni du climat ni de la surface. Fiabilité : `estimation`.
+- **ET0 annuelle de référence** : somme de l'ET0 des bilans FAO-56 conservés de l'espace sur les 365 derniers
+  jours (bilans `historique-v1` sans ET0 non comptés) s'il y en a **au moins 300**, ramenée à 365 jours
+  (`source: bilans`) ; sinon l'ET0 climatique par défaut de l'organisation (`organisations.parametres.
+  et0_annuelle_defaut_mm`, défaut **750 mm/an**, de 300 à 2 000 ; `source: defaut`, signalé). 750 mm : ordre de
+  grandeur de l'ET0 Penman-Monteith annuelle en France métropolitaine (environ 600 mm dans le Nord-Ouest, plus de
+  1 000 mm sur le pourtour méditerranéen) : une collectivité du Sud doit la relever.
+- **Euros** : économie en m³ × `prix_m3_eur` des paramètres de l'impact, pour l'eau du réseau seulement (forage,
+  rivière, récupération : 0 €, comme le rapport d'impact) ; prix par défaut signalé (`prix_m3_par_defaut`).
+- **Réponse** : `couvert_cible`, `et0_annuelle` (`valeur_mm`, `source`, `jours_bilans`, `du`, `au`, `methode`),
+  `efficacite_arrosage`, `actuel` et `apres_conversion` (`kl`, `mm_par_an`, `m3_par_an`), `economie_mm_par_an`,
+  `economie_m3_par_an`, `economie_eur_par_an`, `economie_pct`, `prix_m3_eur`, `source_eau`, `texte` (« Convertir
+  « Pelouse de la mairie » (KL 0,8) en prairie, fauche tardive (KL 0,4) économiserait environ 800 m³ d'eau par an
+  (50 % du besoin), soit environ 2 800 € par an (au prix de 3,50 €/m³). »), `scenarios[]` (les quatre couverts,
+  du plus au moins gourmand), `avertissements`, `methode`, `fiabilite`. Surface inconnue : m³ et € `null`, seul
+  le besoin en mm est donné. Couvert cible plus gourmand : économies négatives, signalé.
+- **Exemple** : 2 000 m² de gazon en aspersion, ET0 750 mm : 750 × 0,8 × 2 000 ÷ 0,75 = 1 600 m³/an ; en prairie
+  800 m³/an ; 800 m³ et 2 800 € économisés par an à 3,50 €/m³.
+
 ### Impact carbone (estimation grossière)
 `domain/logic/bilan_carbone.py` : séquestration des arbres urbains selon Nowak & Crane (2002),
 0,306 kg C par m² de couvert arboré et par an, soit ≈ 1,12 kg CO₂/m²/an (× 44/12), appliquée comme
@@ -629,6 +698,9 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 | `SMTP_TIMEOUT_S` | `10` | Délai d'attente SMTP (0 à 60 s) |
 | `APP_URL` | `FRONTEND_URL` | Adresse de l'application dans les e-mails (http ou https) |
 | `POINT_DU_MATIN_HEURE` | `7` | Heure d'envoi du point du matin (0 à 23, fuseau `FUSEAU_HORAIRE`) |
+| `ENVIRONNEMENT` | `production` | `production`, `developpement` ou `test` (avertissement de licence météo, environnement du suivi des erreurs) |
+| `OPEN_METEO_API_KEY` | — | Offre commerciale Open-Meteo : `customer-api.open-meteo.com` + `apikey` ; sinon point d'accès gratuit (non commercial) |
+| `SENTRY_DSN` | — | Suivi des erreurs Sentry/GlitchTip (API et worker), sans données personnelles |
 
 ## 6. Exploitation
 
@@ -641,7 +713,14 @@ sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celle
 - **Comptes** : `python create_user.py --email … --password … [--organisation <slug>] [--nom-organisation …]
   [--role admin|gestionnaire|technicien|lecteur] [--superadmin]` (organisation `defaut` si non précisée,
   créée si absente ; rôle `admin` par défaut).
-- **Sondes** : `/api/v1/health/live` (processus) et `/api/v1/health/ready` (base).
+- **Sondes** : `/api/v1/health/live` (processus) et `/api/v1/health/ready` (base, et âge du dernier passage du
+  worker : `degrade` au-delà de 2 h ou après un échec, sans faire échouer la sonde). Signal de vie : table
+  `travaux_planifies` (début, fin, statut `en_cours`/`succes`/`partiel`/`echec`, espaces traités et ignorés),
+  écrite dans sa propre session à chaque passage ; détail `GET /health/worker` (admin).
+- **Mesures** : `mesures.source` `modele` (une seule ligne par espace et par jour, mise à jour à chaque passage)
+  ou `capteur` (préférée à la lecture tant qu'elle a moins de 6 h ; `source_mesure` dans les lectures).
+- **Archivage** : les espaces archivés sont exclus des listes, du tableau de bord, du worker, de la prévision, de
+  l'impact, de la tournée et des zones ; le registre sécheresse continue de lister leurs arrosages.
 - **Qualité** : `ruff check .` et `pytest --cov=…` (seuil CI : 85 %). La CI rejoue les tests et
   les migrations sur PostgreSQL et audite les dépendances.
 

@@ -185,6 +185,8 @@ def test_liste_enrichie_espace_zone_et_action_selon_le_role(client, db, meteo):
     nord = espace_avec_bilan(client, db, alice, 30.0, nom="Square Nord", zone="Nord")
     sans_zone = espace_avec_bilan(client, db, alice, 30.0, nom="Square Gare")
     organisation_id = client.get(f"{API}/users/me", headers=alice).json()["organisation"]["id"]
+    for automatique in db.query(ZoneIntelligente).all():      # zones créées avec les espaces : on les remplace
+        db.delete(automatique)
     db.add(ZoneIntelligente(nom="Zone Gare", organisation_id=organisation_id))
     db.commit()
     zone = db.query(ZoneIntelligente).one()

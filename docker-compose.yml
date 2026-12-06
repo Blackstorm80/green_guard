@@ -51,6 +51,9 @@ services:
       SMTP_EXPEDITEUR: ${SMTP_EXPEDITEUR:-GreenGuard <ne-pas-repondre@localhost>}
       APP_URL: ${APP_URL:-}                           # liens des e-mails ; défaut : FRONTEND_URL
       POINT_DU_MATIN_HEURE: ${POINT_DU_MATIN_HEURE:-7}
+      ENVIRONNEMENT: ${ENVIRONNEMENT:-production}   # production | developpement | test
+      OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}   # offre commerciale Open-Meteo (vide : usage non commercial)
+      SENTRY_DSN: ${SENTRY_DSN:-}                   # suivi des erreurs Sentry/GlitchTip (vide : désactivé)
       LOG_FORMAT: json
       ENABLE_SCHEDULER: "false"               # le job tourne dans le service worker (ADR-5)
     depends_on:

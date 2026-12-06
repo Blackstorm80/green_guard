@@ -21,6 +21,8 @@ PERMISSIONS = {
     "gestion": ROLES_GESTION,
     "membres": ROLES_ADMINISTRATION,
     "registre": ROLES_REGISTRE,
+    # Suppression définitive d'un espace archivé (efface son historique et ses preuves)
+    "suppression_definitive": ROLES_ADMINISTRATION,
 }
 
 

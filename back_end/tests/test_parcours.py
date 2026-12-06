@@ -131,7 +131,7 @@ def test_job_idempotent_dans_la_journee(client, db, meteo):
     bilans = db.query(BilanHydriqueJournalier).all()
     assert len(bilans) == 1                           # un seul bilan par espace et par jour
     assert bilans[0].reserve_utile_fin_journee == 95.0  # ET0 décomptée une seule fois
-    assert db.query(Mesure).count() == 5              # une mesure par passage
+    assert db.query(Mesure).count() == 1              # une seule mesure « modèle » par jour, mise à jour
 
 
 def test_job_meteo_indisponible_ne_plante_pas(client, db, meteo):
@@ -212,7 +212,9 @@ def test_catalogue_et_notifications(client):
 
 def test_sondes_de_sante(client):
     assert client.get(f"{API}/health/live").json() == {"status": "ok"}
-    assert client.get(f"{API}/health/ready").json() == {"status": "ok"}
+    pret = client.get(f"{API}/health/ready")
+    assert pret.status_code == 200                    # worker jamais passé : dégradé, sans échouer la sonde
+    assert pret.json()["base"] == "ok" and pret.json()["status"] == "degrade"
 
 
 def test_diagnostic_espace(client, db, meteo):

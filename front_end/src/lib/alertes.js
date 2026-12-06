@@ -20,6 +20,8 @@ export const INFORMATIONS = "Informations générales";
 export const TYPES_ALERTE = {
   stress_hydrique: { libelle: "Réserve critique", ton: "danger" },
   arrosage_a_prevoir: { libelle: "Arrosage à prévoir", ton: "alerte" },
+  niveau_secheresse: { libelle: "Niveau sécheresse", ton: "alerte" },
+  zones_modifiees: { libelle: "Zones mises à jour", ton: "info" },
 };
 export const typeAlerte = (type) => TYPES_ALERTE[type] ?? { libelle: "Information", ton: "neutre" };
 

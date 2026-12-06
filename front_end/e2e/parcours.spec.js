@@ -34,7 +34,7 @@ test.describe("Parcours critiques", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test("créer, modifier puis supprimer un espace vert", async ({ page }) => {
+  test("créer, modifier, archiver, restaurer puis supprimer un espace vert", async ({ page }) => {
     await inscrireEtConnecter(page);
     await page.goto("/espaces");
     await page.getByRole("button", { name: "Ajouter un espace" }).first().click();
@@ -46,22 +46,46 @@ test.describe("Parcours critiques", () => {
     await dialogue.getByLabel("Ville ou commune").fill("Lyon");
     await dialogue.getByLabel(/Latitude/).fill("45.7640");
     await dialogue.getByLabel(/Longitude/).fill("4.8357");
-    await dialogue.getByRole("button", { name: "Enregistrer l'espace" }).click();
+    // Deuxième étape (le terrain) : la saisie de la première est conservée
+    await dialogue.getByRole("button", { name: "Continuer" }).click();
+    await expect(dialogue.getByRole("listitem").filter({ hasText: "Le terrain" })).toHaveAttribute("aria-current", "step");
+    await dialogue.getByLabel("Public sensible à la chaleur").selectOption("ecole");
+    await dialogue.getByRole("button", { name: "Retour" }).click();
+    await expect(dialogue.getByLabel(/Nom de l'espace/)).toHaveValue("Parc E2E");
+    await dialogue.getByRole("button", { name: "Continuer" }).click();
+    await dialogue.getByRole("button", { name: "Créer l'espace" }).click();
     await expect(dialogue).toBeHidden();
 
     const carte = page.getByRole("button", { name: "Modifier Parc E2E" });
     await expect(carte).toBeVisible();
     await carte.click();
     const edition = page.getByRole("dialog", { name: "Modifier « Parc E2E »" });
+    await expect(edition.getByLabel("Public sensible à la chaleur")).toHaveValue("ecole");
     await edition.getByLabel(/^Nom/).fill("Parc E2E renommé");
     await edition.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.getByRole("button", { name: "Modifier Parc E2E renommé" })).toBeVisible();
 
     await page.getByRole("button", { name: "Modifier Parc E2E renommé" }).click();
-    const suppression = page.getByRole("dialog");
-    await suppression.getByRole("button", { name: "Supprimer l'espace" }).click();
-    await suppression.getByRole("button", { name: "Oui, supprimer" }).click();
+    const archivage = page.getByRole("dialog");
+    await archivage.getByRole("button", { name: "Archiver l'espace" }).click();
+    await archivage.getByRole("button", { name: "Oui, archiver" }).click();
     await expect(page.getByText("Aucun espace vert pour le moment")).toBeVisible();
+
+    // L'administrateur retrouve l'espace dans les archives et le restaure
+    await page.getByRole("button", { name: "Archives" }).click();
+    const archives = page.getByRole("region", { name: "Espaces archivés" });
+    await archives.getByRole("button", { name: "Restaurer Parc E2E renommé" }).click();
+    await expect(page.getByRole("button", { name: "Modifier Parc E2E renommé" })).toBeVisible();
+    await expect(archives.getByText("Aucun espace archivé.")).toBeVisible();
+
+    // Archivé de nouveau puis supprimé définitivement, confirmation par le nom exact
+    await page.getByRole("button", { name: "Modifier Parc E2E renommé" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Archiver l'espace" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Oui, archiver" }).click();
+    await archives.getByRole("button", { name: "Supprimer définitivement Parc E2E renommé" }).click();
+    await archives.getByLabel(/Recopiez/).fill("Parc E2E renommé");
+    await archives.getByRole("button", { name: "Supprimer définitivement", exact: true }).click();
+    await expect(archives.getByText("Aucun espace archivé.")).toBeVisible();
   });
 
   test("carnet de santé : ouvrir la fiche d'un espace qui vient d'être créé", async ({ page }) => {

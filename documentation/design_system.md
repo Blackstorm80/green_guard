@@ -51,7 +51,11 @@ le navigateur. Le thème est appliqué avant le premier rendu (`main.jsx`), via
 | `PastilleVigieau`, `MotifVigieau` | Niveau VigiEau en badge (une icône par niveau, en plus de la couleur) ; `MotifVigieau` : ce que le niveau permet, dérogation, zone d'alerte et lien vers l'arrêté (nouvel onglet annoncé « (nouvel onglet) » aux lecteurs d'écran). Une seule implémentation, reprise par `PastilleVigieau detail` et le carnet de santé. |
 | `Horodatage` | Instant dans un `<time dateTime>` (date et heure complètes en infobulle) ; formats `relatif` (« il y a 3 min »), `moment` (« à 14 h 05 », « hier à 23 h 00 ») et `date-heure`. Reçoit `maintenant` de `useHorloge`. Voir § 6. |
 
-Référentiels partagés (types de sol, rôles, statuts) : `src/lib/referentiels.js`.
+Référentiels partagés (types de sol, rôles, statuts, sources d'eau, publics sensibles à la chaleur) :
+`src/lib/referentiels.js`.
+Bandeau « Épisode de chaleur prévu » du tableau de bord : `Alert ton="alerte"` (annoncé poliment), titre en gras
+et phrase calculée par l'API (`canicule.texte`), pictogramme thermomètre décoratif (`aria-hidden`) ; absent sans
+épisode prévu.
 Hooks : `useTitrePage(titre)` (titre d'onglet), `useRequete(charger)` (chargement annulable),
 `useHorloge(intervalleMs)` et `useActualisationPeriodique(actualiser, intervalleMs)` (§ 6).
 

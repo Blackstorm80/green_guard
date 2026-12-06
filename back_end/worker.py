@@ -15,12 +15,16 @@ from infrastructure.jobs.mise_a_jour_capteurs import INTERVALLE_MINUTES, run_upd
 from infrastructure.jobs.planification import planifier_taches, point_du_matin_a_rattraper
 from infrastructure.jobs.point_du_matin import run_point_du_matin
 from infrastructure.logging_config import configurer_logs
+from infrastructure.services.meteo_open_meteo import avertir_licence_meteo
+from infrastructure.suivi_erreurs import initialiser_suivi_erreurs
 
 logger = logging.getLogger("greenguard.worker")
 
 
 def main() -> None:
     configurer_logs(settings.log_level, settings.log_format)
+    initialiser_suivi_erreurs("worker")
+    avertir_licence_meteo()
     scheduler = BlockingScheduler(timezone="UTC")
     planifier_taches(scheduler)
     logger.info("Worker démarré : premier passage immédiat, puis toutes les %d min ; point du matin chaque jour "

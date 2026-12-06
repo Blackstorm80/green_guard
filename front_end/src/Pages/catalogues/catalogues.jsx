@@ -59,6 +59,7 @@ export default function Catalogues() {
   }, [searchTerm, activeTab, data]);
   // Affichage par pages : rendre 1 258 cartes d'un coup ralentirait la page
   const filteredItems = resultats.slice(0, limite);
+  const catalogueVide = (activeTab === "plantes" ? data.plantes : data.auxiliaires).length === 0;
 
   if (loading) return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] text-fg-muted gap-4">
@@ -177,13 +178,27 @@ export default function Catalogues() {
         </div>
       )}
 
-      {/* État vide */}
+      {/* État vide : catalogue non installé sur ce serveur, ou recherche sans résultat */}
       {filteredItems.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-32 space-y-4 bg-surface/20 rounded-[3rem] border border-dashed border-line">
-          <Search size={64} className="text-fg-subtle" />
-          <div className="text-center">
-            <p className="text-fg-muted text-lg font-bold">Aucune fiche trouvée</p>
-            <p className="text-fg-muted text-sm">Essayez un autre mot-clé.</p>
+        <div className="flex flex-col items-center justify-center py-20 space-y-4 bg-surface/20 rounded-[2rem] border border-dashed border-line">
+          {catalogueVide ? <Leaf size={56} aria-hidden className="text-fg-subtle" /> : <Search size={56} aria-hidden className="text-fg-subtle" />}
+          <div className="text-center max-w-md px-4">
+            {catalogueVide ? (
+              <>
+                <p className="text-fg text-lg font-bold">Catalogue pas encore installé</p>
+                <p className="text-fg-muted text-sm mt-1">
+                  Les fiches {activeTab === "plantes" ? "des plantes" : "des auxiliaires"} sont chargées par l'équipe qui
+                  exploite GreenGuard. Revenez un peu plus tard ou contactez votre administrateur.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-fg text-lg font-bold">Aucune fiche pour « {searchTerm.trim()} »</p>
+                <Button variante="secondaire" taille="sm" className="mt-3" onClick={() => setSearchTerm("")}>
+                  Effacer la recherche
+                </Button>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -425,7 +425,7 @@ def vider_cache_meteo():
 def test_serie_journaliere_open_meteo(monkeypatch):
     appels = []
 
-    def faux_get(url, params, timeout):
+    def faux_get(url, params, timeout, **_):
         appels.append(params)
         assert url == meteo_open_meteo.OPEN_METEO_URL and timeout == meteo_open_meteo.TIMEOUT_S
         return ReponseFictive({"daily": {

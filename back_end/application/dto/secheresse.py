@@ -2,6 +2,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
+from application.dto.canicule import EpisodeChaleurDTO
+
 
 class SecheresseEspaceDTO(BaseModel):
     """Restriction du jour au point d'un espace et ce qu'elle permet (domain/logic/secheresse.py)."""
@@ -16,8 +18,11 @@ class SecheresseEspaceDTO(BaseModel):
     arrete_url: str | None = None
     releve_le: datetime | None = None
     releve_du: date | None = None        # date du relevé retenu (antérieure : relevé du jour manquant)
-    priorite_secheresse: int             # 1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres
+    # 0 public sensible en canicule, 1 jeunes plantations, 2 arbres, 3 massifs, 4 gazons et autres
+    priorite_secheresse: int
     priorite_libelle: str
+    sensibilite: str = "aucune"          # public sensible à la chaleur (école, crèche, EHPAD, hôpital, autre)
+    prioritaire_canicule: bool = False   # public sensible et chaleur prévue à son point (J..J+2)
 
 
 class EtatEspaceSecheresseDTO(SecheresseEspaceDTO):
@@ -39,9 +44,11 @@ class SyntheseSecheresseDTO(BaseModel):
 class EtatSecheresseDTO(BaseModel):
     date: date
     synthese: SyntheseSecheresseDTO
-    espaces: list[EtatEspaceSecheresseDTO]   # par priorité d'arrosage, puis par nom
+    espaces: list[EtatEspaceSecheresseDTO]   # par priorité d'arrosage (canicule d'abord), puis par nom
     avertissement: str | None = None
     source: str
+    # Épisode de chaleur prévu (J..J+2) au point d'un espace fréquenté par un public sensible
+    canicule: EpisodeChaleurDTO | None = None
 
 
 class RapportActualisationDTO(BaseModel):

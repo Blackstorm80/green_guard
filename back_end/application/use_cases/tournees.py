@@ -17,9 +17,11 @@ from application.dto.tournees import (
     RotationDTO,
     TourneeDTO,
 )
-from application.use_cases.prevision import previsions_des_lectures
+from application.use_cases.canicule import episode_dto, sensibilite_de
+from application.use_cases.prevision import lire_meteo_prevue, previsions_des_lectures, vigilances_canicule
 from application.use_cases.secheresse import date_plantation, evaluer_espace
 from domain.logic.arrosage import DoseRecommandee, dose_recommandee
+from domain.logic.canicule import SEUIL_CANICULE_DEFAUT_C, est_sensible, libelle_sensibilite, prioritaire_canicule
 from domain.logic.fao56 import CRITIQUE
 from domain.logic.prevision import ARROSER, Prevision
 from domain.logic.secheresse import (
@@ -45,7 +47,9 @@ from domain.ports.intervention_repository import ArrosageRealise
 from domain.ports.meteo import IMeteoService
 
 METHODE = ("Arrêts : espaces critiques ou à arroser selon la prévision à 7 jours, hors interdiction sécheresse. "
-           "Priorité : jeunes plantations, arbres, massifs, puis le reste ; à priorité égale, le plus critique. "
+           "Priorité : en vigilance canicule (température maximale prévue au seuil de l'organisation d'ici "
+           "après-demain), espaces fréquentés par un public sensible (école, crèche, EHPAD, hôpital) ; puis jeunes "
+           "plantations, arbres, massifs, puis le reste ; à priorité égale, le plus critique. "
            "Les arrêts remplissent la citerne dans l'ordre de priorité (une rotation par plein), puis chaque "
            "rotation suit l'heuristique du plus proche voisin depuis le dépôt (sinon depuis son arrêt le plus "
            "prioritaire). Distances à vol d'oiseau, indicatives.")
@@ -77,12 +81,17 @@ def tournee_du_jour(
     arrosages_du_jour: Sequence[ArrosageRealise],
     fuseau: tzinfo,
     maintenant: datetime | None = None,
+    seuil_canicule_c: float = SEUIL_CANICULE_DEFAUT_C,
 ) -> TourneeDTO:
     """Tournée des espaces fournis (déjà filtrés sur l'organisation par l'appelant)."""
     aujourd_hui = (maintenant or datetime.now(UTC)).astimezone(fuseau).date()
     lectures = capteur_service.lectures_actuelles(espaces)
-    previsions = previsions_des_lectures(espaces, lectures, meteo_service, aujourd_hui)
     par_id = {e.id: e for e in espaces}
+    a_lire = [par_id[l.espace_id] for l in lectures
+              if l.etat_hydrique is not None or est_sensible(sensibilite_de(par_id[l.espace_id]))]
+    meteo_prevue = lire_meteo_prevue(a_lire, meteo_service)
+    previsions = previsions_des_lectures(espaces, lectures, meteo_service, aujourd_hui, meteo_prevue)
+    vigilances = vigilances_canicule(meteo_prevue, aujourd_hui, seuil_canicule_c)
     deja_arrose: dict[int, float] = {}
     for arrosage in arrosages_du_jour:
         deja_arrose[arrosage.espace_id] = deja_arrose.get(arrosage.espace_id, 0.0) + (arrosage.volume_l or 0.0)
@@ -112,8 +121,10 @@ def tournee_du_jour(
         else:
             criticite = A_FAIRE_PLUS_TARD
         dose = _dose_du_jour(espace, lecture, prevision, aujourd_hui)
+        vigilance = vigilances.get(espace.id)
+        canicule = prioritaire_canicule(sensibilite_de(espace), vigilance)
         priorite = priorite_secheresse(getattr(espace, "type_espace", None), date_plantation(espace), aujourd_hui,
-                                       regles)
+                                       regles, prioritaire_canicule=canicule)
         inconnus += evaluation.niveau == INCONNU
         candidats.append(ArretCandidat(
             espace_id=espace.id, latitude=espace.latitude, longitude=espace.longitude,
@@ -122,6 +133,7 @@ def tournee_du_jour(
         ))
         details[espace.id] = {
             "espace": espace, "lecture": lecture, "dose": dose, "evaluation": evaluation, "priorite": priorite,
+            "canicule": canicule, "vigilance": vigilance,
             "motif": decision.texte if a_arroser else MOTIF_CRITIQUE,
             "date_limite": decision.date_limite if a_arroser else aujourd_hui,
         }
@@ -147,6 +159,9 @@ def tournee_du_jour(
                 distance_depuis_precedent_km=round(planifie.distance_depuis_precedent_km, 2),
                 depasse_citerne=planifie.depasse_citerne, pleins_necessaires=planifie.pleins_necessaires,
                 deja_arrose_aujourd_hui_l=_arrondi(deja_arrose.get(espace.id)),
+                sensibilite=sensibilite_de(espace), sensibilite_libelle=libelle_sensibilite(sensibilite_de(espace)),
+                prioritaire_canicule=detail["canicule"],
+                temperature_max_c=_arrondi(detail["vigilance"].temperature_max_c) if detail["vigilance"] else None,
             ))
             if planifie.depasse_citerne:
                 avertissements.append(f"« {espace.nom} » demande {dose.litres:.0f} L, plus que la citerne : "
@@ -161,6 +176,12 @@ def tournee_du_jour(
     if plan.arrets_sans_volume:
         avertissements.append(f"{plan.arrets_sans_volume} arrêt(s) sans volume : surface non renseignée (litres "
                               "inconnus, non comptés dans le volume total).")
+    servis_canicule = sum(1 for d in details.values() if d["canicule"])
+    if servis_canicule:
+        avertissements.append(f"Épisode de chaleur prévu : {servis_canicule} arrêt(s) fréquenté(s) par un public "
+                              "sensible servi(s) en premier.")
+    if meteo_prevue.indisponible and any(est_sensible(sensibilite_de(e)) for e in espaces):
+        avertissements.append("Prévision de chaleur indisponible : les priorités canicule ne sont pas évaluées.")
     if sans_prevision:
         avertissements.append(f"Prévision indisponible pour {sans_prevision} espace(s) : seuls ceux déjà critiques "
                               "figurent dans la tournée.")
@@ -187,4 +208,5 @@ def tournee_du_jour(
                                volume_l=a.volume_l, realisee_le=a.realisee_le) for a in arrosages_du_jour],
         avertissements=avertissements,
         methode=METHODE,
+        canicule=episode_dto(espaces, vigilances, aujourd_hui, {l.espace_id: l.statut for l in lectures}),
     )

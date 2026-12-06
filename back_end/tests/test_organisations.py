@@ -42,7 +42,7 @@ def test_slug_lisible_et_unique():
 
 
 def test_permissions_par_role():
-    assert permissions_du_role("admin") == ["interventions", "gestion", "membres", "registre"]
+    assert permissions_du_role("admin") == ["interventions", "gestion", "membres", "registre", "suppression_definitive"]
     assert permissions_du_role("gestionnaire") == ["interventions", "gestion", "registre"]
     assert permissions_du_role("technicien") == ["interventions"]
     assert permissions_du_role("lecteur") == ["registre"]
@@ -65,7 +65,7 @@ def test_inscription_cree_une_organisation_dont_on_est_admin(client):
     profil = moi(client, alice)
     assert profil["role"] == "admin" and profil["est_superadmin"] is False
     assert profil["organisation"]["nom"] == "Organisation de Alice"
-    assert profil["permissions"] == ["interventions", "gestion", "membres", "registre"]
+    assert profil["permissions"] == ["interventions", "gestion", "membres", "registre", "suppression_definitive"]
     organisation = client.get(f"{API}/organisations/moi", headers=alice).json()
     assert organisation["slug"] == "organisation-de-alice"
 
@@ -124,8 +124,9 @@ def test_isolation_des_capteurs_et_du_diagnostic(client, deux_organisations):
 
 def test_isolation_des_zones(client, deux_organisations):
     alice, bob = deux_organisations["alice"], deux_organisations["bob"]
+    zones_a = client.get(f"{API}/zones/", headers=alice).json()       # zones créées avec les espaces
     assert client.post(f"{API}/zones/clustering/rebuild", headers=bob).status_code == 201
-    assert client.get(f"{API}/zones/", headers=alice).json() == []
+    assert client.get(f"{API}/zones/", headers=alice).json() == zones_a  # le recalcul de B n'a pas touché A
     assert client.post(f"{API}/zones/clustering/rebuild", headers=alice).status_code == 201
     zones_b = client.get(f"{API}/zones/", headers=bob).json()
     assert len(zones_b) == 1 and zones_b[0]["nb_espaces"] == 1      # le recalcul d'Alice n'a pas touché B

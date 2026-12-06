@@ -27,5 +27,9 @@ class IBilanHydriqueRepository(ABC):
         """Bilans de l'espace datés de date_debut ou après, par date croissante."""
 
     @abstractmethod
+    def cumul_et0(self, espace_id: int, du: date, au: date) -> tuple[float, int]:
+        """(somme de l'ET0, nombre de jours) des bilans FAO-56 de l'espace du..au inclus (ET0 renseignée)."""
+
+    @abstractmethod
     def lister_periode_organisation(self, organisation_id: int, du: date, au: date) -> list[tuple[int, JourBilan]]:
         """(espace_id, termes du bilan) des espaces de l'organisation, du..au inclus, par espace et date croissante."""

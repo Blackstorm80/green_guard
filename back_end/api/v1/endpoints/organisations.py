@@ -4,20 +4,25 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.deps.auth import exiger_role, exiger_superadmin, get_current_user, get_password_hash
+from api.v1.endpoints.zones import zones_lues
 from application.use_cases.organisations import (
     EmailDejaUtiliseError,
     MembreIntrouvableError,
     SlugDejaUtiliseError,
     creer_organisation_avec_admin,
     definir_parametres_impact,
+    definir_reglages_zones,
     definir_regles_secheresse,
     mettre_a_jour_organisation,
     modifier_membre,
 )
+from application.use_cases.zones import recalculer_si_automatique
 from domain.logic.droits import ADMIN, ROLES_ADMINISTRATION, ROLES_GESTION, DernierAdministrateurError
 from domain.logic.impact import CLE_PARAMETRES as CLE_IMPACT
 from domain.logic.impact import NOTE_PRIX, parametres_en_dict, parametres_impact
 from domain.logic.secheresse import CLE_PARAMETRES, SOURCE_REGLES, parametres_depuis_regles, regles_depuis_parametres
+from domain.logic.zones import CLE_PARAMETRES as CLE_ZONES
+from domain.logic.zones import reglages_en_dict, reglages_zones
 from domain.models import Organisation, User
 from infrastructure.database import get_db
 from infrastructure.repositories.organisation_repository_impl import OrganisationRepositoryImpl
@@ -25,6 +30,7 @@ from infrastructure.rls import contournement_rls
 from schema.impact import ParametresImpactRead, ParametresImpactSchema
 from schema.organisations import MembreRead, MembreUpdate, OrganisationCreate, OrganisationRead, OrganisationUpdate
 from schema.secheresse import ReglesSecheresseRead, ReglesSecheresseSchema
+from schema.zones import ReglagesZonesRead, ReglagesZonesSchema
 
 router = APIRouter()
 
@@ -96,6 +102,33 @@ def modifier_parametres_impact(
     organisation = definir_parametres_impact(OrganisationRepositoryImpl(db), current_user.organisation,
                                              data.model_dump(exclude_unset=True))
     return _parametres_impact_lus(organisation)
+
+
+def _reglages_zones_lus(db: Session, organisation: Organisation) -> dict:
+    parametres = organisation.parametres or {}
+    return {**reglages_en_dict(reglages_zones(parametres)), "personnalises": bool(parametres.get(CLE_ZONES)),
+            "zones": zones_lues(db, organisation.id)}
+
+
+@router.get("/moi/zones", response_model=ReglagesZonesRead)
+def lire_reglages_zones(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Réglages du regroupement en zones intelligentes et découpage en vigueur (tout membre)."""
+    return _reglages_zones_lus(db, current_user.organisation)
+
+
+@router.put("/moi/zones", response_model=ReglagesZonesRead)
+def modifier_reglages_zones(
+    data: ReglagesZonesSchema,
+    current_user: User = Depends(exiger_role(*ROLES_GESTION)),
+    db: Session = Depends(get_db),
+):
+    """Gestionnaire ou administrateur : remplace les réglages puis recalcule aussitôt les zones (même si le recalcul
+    automatique est désactivé : les nouveaux réglages s'appliquent tout de suite)."""
+    organisation = definir_reglages_zones(OrganisationRepositoryImpl(db), current_user.organisation,
+                                          data.model_dump())
+    recalculer_si_automatique(db, organisation.id, auteur_id=current_user.id, forcer=True)
+    db.refresh(organisation)
+    return _reglages_zones_lus(db, organisation)
 
 
 @router.get("/moi/membres", response_model=list[MembreRead])

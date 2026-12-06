@@ -94,6 +94,7 @@ class JourProjete:
     statut: str
     indicatif: bool                # au-delà de l'horizon de décision
     issu_du_bilan: bool            # J tiré du bilan du jour plutôt que projeté
+    temperature_max_c: float | None = None   # température maximale prévue (vigilance canicule)
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,7 @@ def projeter_reserve(
             epuisement_fin_mm=epuisement, reserve_mm=taw - epuisement,
             reserve_percent=(taw - epuisement) / taw * 100 if taw > 0 else None,
             statut=statut_hydrique(epuisement, taw, raw), indicatif=False, issu_du_bilan=True,
+            temperature_max_c=getattr(prevu, "temperature_max_c", None) if prevu else None,
         ))
 
     jour = debut_projection
@@ -202,6 +204,7 @@ def projeter_reserve(
             epuisement_fin_mm=epuisement, reserve_mm=termes.reserve_restante_mm,
             reserve_percent=termes.reserve_restante_mm / taw * 100 if taw > 0 else None,
             statut=termes.statut, indicatif=decalage > HORIZON_DECISION_JOURS, issu_du_bilan=False,
+            temperature_max_c=getattr(prevu, "temperature_max_c", None),
         ))
         jour += timedelta(days=1)
     return jours

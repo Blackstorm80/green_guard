@@ -4,7 +4,7 @@
 > Plusieurs modules marqués « ✅ Fonctionnel » ci-dessous ont été vérifiés comme cassés.
 > Conservé pour l'historique uniquement.
 **Date de rédaction** : 2026-06-13  
-**Rédigé par** : Claude Code (session de reprise après audit)  
+**Rédigé par** : équipe GreenGuard (session de reprise après audit)  
 **Branche** : `main`  
 **Statut général** : 🟡 — Sécurité corrigée, base stable, prêt pour développement fonctionnel
 

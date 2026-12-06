@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:unitaires": "node --test src/lib/temps.test.js src/lib/carnet.test.js src/lib/tableauDeBord.test.js src/lib/alertes.test.js",
+    "test:unitaires": "node --test src/lib/temps.test.js src/lib/carnet.test.js src/lib/tableauDeBord.test.js src/lib/alertes.test.js src/lib/zones.test.js src/lib/creationEspace.test.js",
     "test:e2e": "playwright test",
     "test:e2e:rapport": "playwright show-report"
   },

@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from application.dto.canicule import EpisodeChaleurDTO
 from application.dto.meteo import MeteoDTO
 from application.dto.secheresse import SecheresseEspaceDTO
 
@@ -44,6 +45,8 @@ class LectureCapteurDTO(BaseModel):
     sante_percent: float | None = None
     statut: str
     timestamp: datetime | None = None
+    # Origine de la mesure affichée : « modele » (météo et bilan) ou « capteur » (moins de 6 h) ; null sans mesure
+    source_mesure: str | None = None
     reserve_max_mm: float | None = None
     reserve_facilement_utilisable_mm: float | None = None
     reserve_percent: float | None = None
@@ -77,6 +80,9 @@ class DashboardCapteursDTO(BaseModel):
     metrics: MetriquesDashboardDTO
     # Jour métier du calcul (fuseau du serveur) : référence pour situer les dates de bascule
     date_calcul: date | None = None
+    # « Épisode de chaleur prévu » (J..J+2) et espaces fréquentés par un public sensible à arroser en priorité ;
+    # null sans chaleur prévue au seuil de l'organisation ou si la météo prévue est indisponible
+    canicule: EpisodeChaleurDTO | None = None
 
 
 class DiagnosticDTO(BaseModel):

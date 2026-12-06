@@ -39,7 +39,7 @@ from config import settings
 from domain.logic.arrosage import ArrosageNonComptableError
 from domain.logic.droits import ROLES_GESTION, ROLES_INTERVENTION
 from domain.logic.secheresse import regles_depuis_parametres
-from domain.models import EspaceVert, Intervention, User
+from domain.models import ESPACE_ACTIF, EspaceVert, Intervention, User
 from domain.ports.meteo import IMeteoService
 from domain.ports.vigieau import IVigieauService
 from infrastructure.database import get_db
@@ -62,11 +62,12 @@ REGISTRE_FIGE = ("Arrosage déjà réalisé : sa date de réalisation est figée
 
 
 def _requete_organisation(db: Session, user: User):
-    """Interventions limitées aux espaces de l'organisation."""
+    """Interventions limitées aux espaces actifs de l'organisation : celles d'un espace archivé sont conservées
+    (preuve, registre sécheresse) mais ne sont plus listées ni modifiables."""
     return (
         db.query(Intervention).join(EspaceVert)
         .options(selectinload(Intervention.action_irrigation))
-        .filter(EspaceVert.organisation_id == user.organisation_id)
+        .filter(EspaceVert.organisation_id == user.organisation_id, ESPACE_ACTIF)
     )
 
 

@@ -61,7 +61,7 @@ export function tableauDeBordSimule(timestamp) {
   };
 }
 
-/** Crée un espace vert depuis la page Espaces (modale « Nouvel espace vert »). */
+/** Crée un espace vert depuis la page Espaces : première étape de la modale « Nouvel espace vert » seulement. */
 export async function creerEspace(page, nom, { ville = "Lyon", latitude = "45.7640", longitude = "4.8357" } = {}) {
   await page.goto("/espaces");
   await page.getByRole("button", { name: "Ajouter un espace" }).first().click();
@@ -71,7 +71,7 @@ export async function creerEspace(page, nom, { ville = "Lyon", latitude = "45.76
   await dialogue.getByLabel("Ville ou commune").fill(ville);
   await dialogue.getByLabel(/Latitude/).fill(latitude);
   await dialogue.getByLabel(/Longitude/).fill(longitude);
-  await dialogue.getByRole("button", { name: "Enregistrer l'espace" }).click();
+  await dialogue.getByRole("button", { name: "Créer maintenant" }).click();
   await expect(dialogue).toBeHidden();
 }
 

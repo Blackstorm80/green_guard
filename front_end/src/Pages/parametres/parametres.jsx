@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useTitrePage } from "../../lib/hooks";
@@ -9,6 +10,7 @@ import { Card } from "../../components/ui/Card";
 import { cn } from "../../lib/utils";
 import Organisation from "./Organisation";
 import PointDuMatin from "./PointDuMatin";
+import ZonesIntelligentes from "./ZonesIntelligentes";
 
 const OPTIONS_THEME = [
   { valeur: "systeme", libelle: "Système", detail: "Suit le réglage de votre appareil", icone: Monitor },
@@ -20,6 +22,11 @@ export default function Parametres() {
   useTitrePage("Paramètres");
   const { user, logout } = useAuth();
   const [theme, setTheme] = useState(themeEnregistre);
+  const { hash } = useLocation();
+  // Liens vers une section (#point-du-matin…) ; #zones défile une fois ses réglages chargés
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash]);
 
   const choisirTheme = (valeur) => {
     setTheme(valeur);
@@ -54,6 +61,8 @@ export default function Parametres() {
       <PointDuMatin />
 
       <Organisation />
+
+      <ZonesIntelligentes />
 
       <Card aria-labelledby="titre-apparence">
         <fieldset>

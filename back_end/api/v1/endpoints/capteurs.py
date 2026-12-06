@@ -9,6 +9,7 @@ from application.dto.capteurs import DashboardCapteursDTO
 from application.use_cases.capteurs import obtenir_dashboard_capteurs
 from application.use_cases.secheresse import restrictions_en_vigueur
 from config import settings
+from domain.logic.canicule import seuil_canicule
 from domain.logic.secheresse import regles_depuis_parametres
 from domain.models import User
 from infrastructure.database import get_db
@@ -44,4 +45,5 @@ def dashboard_capteurs(
     return obtenir_dashboard_capteurs(espaces=espaces, capteur_service=capteurs, meteo_service=meteo,
                                       fuseau=settings.fuseau,
                                       regles=regles_depuis_parametres(current_user.organisation.parametres),
-                                      restrictions=restrictions)
+                                      restrictions=restrictions,
+                                      seuil_canicule_c=seuil_canicule(current_user.organisation.parametres))

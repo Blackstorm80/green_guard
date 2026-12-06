@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { 
-  Search, Plus, MapPin, LayoutGrid, List, Layers, RefreshCw, Pencil
+  Search, Plus, MapPin, LayoutGrid, List, Layers, Pencil, Archive, Sparkles
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api";
@@ -11,12 +11,18 @@ import { PastilleVigieau } from "../../components/secheresse/PastilleVigieau";
 import { Button } from "../../components/ui/Button";
 import AddSpaceModal from "./AddSpaceModal";
 import EditSpaceModal from "./EditSpaceModal"; // 1. Importer le nouveau composant
+import EspacesArchives from "./EspacesArchives";
 
 export default function EspacesSites() {
   useTitrePage("Espaces et zones");
   const { user } = useAuth();
   // Lecteur et technicien consultent le patrimoine sans le modifier
   const peutGerer = peut(user, "gestion");
+  // Vue des espaces archivés (restauration, suppression définitive) : administrateur
+  const voitArchives = peut(user, "suppression_definitive");
+  const [afficherArchives, setAfficherArchives] = useState(false);
+  // Incrémenté après un archivage : la liste des archives est rechargée
+  const [versionArchives, setVersionArchives] = useState(0);
   const [espaces, setEspaces] = useState([]);
   const [clusters, setClusters] = useState([]);
   const [secheresse, setSecheresse] = useState({});
@@ -27,8 +33,6 @@ export default function EspacesSites() {
   const [search, setSearch] = useState("");
   const [activeClusterId, setActiveClusterId] = useState(null);
   const [viewMode, setViewMode] = useState("grid");
-  const [recalcul, setRecalcul] = useState({ enCours: false, message: "" });
-  const [releveVigieau, setReleveVigieau] = useState({ enCours: false, message: "" });
 
   useEffect(() => {
     chargerDonnees();
@@ -46,6 +50,8 @@ export default function EspacesSites() {
       setEspaces(sitesData);
       setClusters(clustersData);
       setSecheresse(Object.fromEntries((etatSecheresse?.espaces ?? []).map((e) => [e.espace_id, e])));
+      // Niveau du jour pas encore relevé (espace tout juste créé, worker arrêté) : relevé en arrière-plan
+      if (peutGerer && etatSecheresse?.synthese?.espaces_niveau_inconnu > 0) releverNiveauxManquants();
     } catch (err) {
       console.error("Erreur chargement :", err);
     } finally {
@@ -53,26 +59,13 @@ export default function EspacesSites() {
     }
   };
 
-  const recalculerZones = async () => {
-    setRecalcul({ enCours: true, message: "" });
-    try {
-      const res = await api.rebuildZones();
-      setRecalcul({ enCours: false, message: res.message });
-      await chargerDonnees();
-    } catch (err) {
-      setRecalcul({ enCours: false, message: err.message });
-    }
-  };
-
-  // Sans worker actif (développement), les niveaux du jour ne sont relevés qu'à la demande
-  const actualiserVigieau = async () => {
-    setReleveVigieau({ enCours: true, message: "" });
+  // Silencieux : un échec (VigiEau injoignable, limite de fréquence) laisse le relevé quotidien du worker agir
+  const releverNiveauxManquants = async () => {
     try {
       const etat = await api.actualiserSecheresse();
       setSecheresse(Object.fromEntries(etat.espaces.map((e) => [e.espace_id, e])));
-      setReleveVigieau({ enCours: false, message: etat.avertissement || "Niveaux VigiEau du jour actualisés." });
-    } catch (err) {
-      setReleveVigieau({ enCours: false, message: err.message });
+    } catch {
+      /* relevé du worker */
     }
   };
 
@@ -101,44 +94,41 @@ export default function EspacesSites() {
   return (
     <div className="relative space-y-8 animate-in fade-in duration-700 pb-20">
       
-      {/* HEADER */}
-      <div className="flex justify-between items-center">
-        <div>
+      {/* EN-TÊTE : titre à gauche, actions sur une ligne à droite. Zones et niveaux VigiEau se mettent à jour
+          seuls (recalcul à chaque changement d'espace, relevé quotidien) : aucun bouton manuel. */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold text-fg tracking-tight">Espaces et zones</h1>
-          <p className="text-fg-muted mt-1">Vos espaces verts regroupés par zone géographique</p>
-          {recalcul.message && <p role="status" className="text-sm text-fg-soft mt-2">{recalcul.message}</p>}
-          {releveVigieau.message && <p role="status" className="text-sm text-fg-soft mt-2">{releveVigieau.message}</p>}
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-fg-muted">
+            <Sparkles size={14} aria-hidden className="text-success" />
+            <span>Zones et niveaux VigiEau mis à jour automatiquement</span>
+            <Link to="/parametres#zones" className="font-semibold text-fg underline hover:text-success">Régler les zones</Link>
+          </p>
         </div>
-        {peutGerer && <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={recalculerZones}
-          disabled={recalcul.enCours || espaces.length === 0}
-          className="hidden md:flex items-center gap-2 bg-surface-raised hover:bg-surface-strong disabled:opacity-50 text-fg px-5 py-2 rounded-xl font-bold transition-all"
-        >
-          <Layers size={18} aria-hidden />
-          <span>{recalcul.enCours ? "Calcul…" : "Recalculer les zones"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={actualiserVigieau}
-          disabled={releveVigieau.enCours || espaces.length === 0}
-          className="hidden md:flex items-center gap-2 bg-surface-raised hover:bg-surface-strong disabled:opacity-50 text-fg px-5 py-2 rounded-xl font-bold transition-all"
-        >
-          <RefreshCw size={18} aria-hidden className={releveVigieau.enCours ? "animate-spin" : undefined} />
-          <span>{releveVigieau.enCours ? "Relevé…" : "Actualiser VigiEau"}</span>
-        </button>
-
-        <button 
-          onClick={() => setIsAddModalOpen(true)}
-          className="hidden md:flex items-center gap-2 bg-primary hover:bg-primary-hover text-on-accent px-5 py-2 rounded-xl font-bold transition-all shadow-lg"
-        >
-          <Plus size={20} />
-          <span>Ajouter un espace</span>
-        </button>
+        {peutGerer && <div className="flex shrink-0 items-center gap-3">
+          {voitArchives && (
+            <button
+              type="button"
+              aria-pressed={afficherArchives}
+              onClick={() => setAfficherArchives((v) => !v)}
+              className="flex items-center gap-2 whitespace-nowrap bg-surface-raised hover:bg-surface-strong text-fg px-4 py-2 rounded-xl font-bold transition-all"
+            >
+              <Archive size={18} aria-hidden />
+              <span>Archives</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(true)}
+            className="hidden md:flex items-center gap-2 whitespace-nowrap bg-primary hover:bg-primary-hover text-on-accent px-5 py-2 rounded-xl font-bold transition-all shadow-lg"
+          >
+            <Plus size={20} aria-hidden />
+            <span>Ajouter un espace</span>
+          </button>
         </div>}
       </div>
+
+      {voitArchives && afficherArchives && <EspacesArchives key={versionArchives} onRestaure={chargerDonnees} />}
 
       {/* SECTION DES JAUGES DE CLUSTERS (inchangée) ... */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -194,7 +184,7 @@ export default function EspacesSites() {
       </div>
 
       {/* BARRE DE RECHERCHE  ... */}
-      <div className="flex flex-col md:flex-row gap-4 items-center bg-surface/50 p-4 rounded-2xl border border-line">
+      <div className="flex gap-3 items-center">
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-fg-muted" size={18} />
           <input 
@@ -283,6 +273,7 @@ export default function EspacesSites() {
           onClose={() => setIsEditModalOpen(false)}
           onSuccess={() => {
             chargerDonnees();
+            setVersionArchives((v) => v + 1);
             setIsEditModalOpen(false);
           }}
         />

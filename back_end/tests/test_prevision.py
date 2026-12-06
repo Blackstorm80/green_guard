@@ -280,7 +280,7 @@ def vider_cache_meteo():
 def test_prevision_open_meteo_parametres_et_lecture(monkeypatch):
     appels = []
 
-    def faux_get(url, params, timeout):
+    def faux_get(url, params, timeout, **_):
         appels.append(params)
         assert url == meteo_open_meteo.OPEN_METEO_URL and timeout == meteo_open_meteo.TIMEOUT_S
         return ReponseFictive(reponse_prevision())
@@ -288,7 +288,8 @@ def test_prevision_open_meteo_parametres_et_lecture(monkeypatch):
     monkeypatch.setattr(meteo_open_meteo.requests, "get", faux_get)
     service = OpenMeteoService()
     jours = service.recuperer_prevision_journaliere(45.76, 4.83)
-    assert appels[0]["daily"] == "et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max"
+    assert appels[0]["daily"] == ("et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,"
+                                  "temperature_2m_max")
     assert appels[0]["forecast_days"] == 8                                  # J (aujourd'hui) puis J+1..J+7
     assert appels[0]["timezone"] == "Europe/Paris"
     assert [(j.jour, j.et0_mm, j.pluie_mm, j.probabilite_pluie_pct) for j in jours[:2]] == [
@@ -339,7 +340,7 @@ def test_prevision_open_meteo_cache_change_de_jour_a_minuit(monkeypatch):
         def now(cls, tz=None):
             return horloge["maintenant"].astimezone(tz)
 
-    def faux_get(url, params, timeout):
+    def faux_get(url, params, timeout, **_):
         appels.append(params)
         return ReponseFictive(reponse_prevision(debut=Horloge.now(meteo_open_meteo.ZoneInfo("Europe/Paris")).date()))
 
@@ -520,7 +521,7 @@ def test_tableau_de_bord_un_seul_appel_meteo_pour_deux_espaces_voisins(client, d
     espace_avec_bilan(client, db, alice, 10.0, nom="Voisin", latitude=45.7612, longitude=4.8344)
     appels = []
 
-    def faux_get(url, params, timeout):
+    def faux_get(url, params, timeout, **_):
         appels.append(params)
         if "current" in params:
             return ReponseFictive({"current": {"temperature_2m": 20, "relative_humidity_2m": 50, "cloud_cover": 10},
@@ -646,7 +647,14 @@ def test_suppression_de_l_espace_conserve_la_notification(client, db, meteo):
     alice = creer_compte(client)
     espace = espace_a_arroser_bientot(client, db, alice)
     executer_mise_a_jour(db, meteo_service=meteo)
+    # Archivage : l'espace et sa notification restent liés
     assert client.delete(f"{API}/espaces-verts/{espace['id']}", headers=alice).status_code == 204
+    notes = alertes(db)
+    assert len(notes) == 1 and notes[0].espace_id == espace["id"]
+    # Suppression définitive : la notification survit, détachée de l'espace
+    assert client.delete(f"{API}/espaces-verts/{espace['id']}", headers=alice,
+                         params={"definitif": "true", "confirmation": espace["nom"]}).status_code == 204
+    db.expire_all()
     notes = alertes(db)
     assert len(notes) == 1 and notes[0].espace_id is None
 

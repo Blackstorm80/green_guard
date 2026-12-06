@@ -7,6 +7,8 @@ from config import settings
 
 # Ressource prélevée : réseau d'eau potable, forage (nappe), eau de récupération, rivière (cours d'eau)
 SourceEau = Literal["reseau", "forage", "recuperation", "riviere"]
+# Public sensible à la chaleur qui fréquente l'espace (priorités canicule)
+Sensibilite = Literal["aucune", "ecole", "creche", "ehpad", "hopital", "autre"]
 
 
 class EspaceVertAgronomie(BaseModel):
@@ -31,6 +33,8 @@ class EspaceVertAgronomie(BaseModel):
     # Mode sécheresse : zone d'alerte VigiEau de la ressource, dérogation des jeunes plantations
     source_eau: SourceEau | None = None
     date_plantation: date | None = Field(None, ge=date(1800, 1, 1))
+    # Priorités canicule : école, crèche, EHPAD, hôpital ou autre public sensible ; défaut « aucune »
+    sensibilite: Sensibilite | None = None
 
 
 def _plantation_passee(valeur: date | None) -> date | None:
@@ -65,6 +69,13 @@ class EspaceVertUpdate(EspaceVertAgronomie):
             raise ValueError("la source d'eau ne peut pas être vide (reseau par défaut)")
         return valeur
 
+    @field_validator("sensibilite")
+    @classmethod
+    def _sensibilite_renseignee(cls, valeur: str | None) -> str:
+        if valeur is None:
+            raise ValueError("la sensibilité ne peut pas être vide (« aucune » par défaut)")
+        return valeur
+
 
 class EspaceVertRead(EspaceVertAgronomie):
     model_config = ConfigDict(from_attributes=True)
@@ -81,5 +92,8 @@ class EspaceVertRead(EspaceVertAgronomie):
     # Réserve utilisée par le bilan : reserve_utile_max si saisie, sinon la TAW calculée
     reserve_utile_effective_mm: float
     source_eau: str = "reseau"
+    sensibilite: str = "aucune"
     # Plantation encore en place la plus récente : dérogation « jeunes plantations » si date_plantation est vide
     date_derniere_plantation: date | None = None
+    # Archivage : null = espace actif
+    archive_le: datetime | None = None

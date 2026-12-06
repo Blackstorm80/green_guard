@@ -7,11 +7,12 @@ from domain.logic.droits import ADMIN, ROLES, verifier_admin_restant
 from domain.logic.impact import CLE_PARAMETRES as CLE_IMPACT
 from domain.logic.organisations import generer_slug, nom_organisation_par_defaut, slug_disponible
 from domain.logic.secheresse import CLE_PARAMETRES as CLE_SECHERESSE
+from domain.logic.zones import CLE_PARAMETRES as CLE_ZONES
 from domain.models import Organisation, User
 from domain.ports.organisation_repository import IOrganisationRepository
 
 # Clés de organisations.parametres modifiées seulement par leur route dédiée (validation, droits propres)
-CLES_ROUTES_DEDIEES = (CLE_SECHERESSE, CLE_IMPACT)
+CLES_ROUTES_DEDIEES = (CLE_SECHERESSE, CLE_IMPACT, CLE_ZONES)
 
 
 class EmailDejaUtiliseError(ValueError):
@@ -99,6 +100,15 @@ def definir_parametres_impact(repo: IOrganisationRepository, organisation: Organ
     puis relue : une écriture concurrente d'une autre clé (règles sécheresse, PUT /moi) n'est pas écrasée."""
     repo.verrouiller(organisation)
     organisation.parametres = {**(organisation.parametres or {}), CLE_IMPACT: parametres}
+    repo.valider()
+    return organisation
+
+
+def definir_reglages_zones(repo: IOrganisationRepository, organisation: Organisation,
+                           reglages: dict) -> Organisation:
+    """Réglages validés (schema/zones.py), organisation verrouillée puis relue (autres clés conservées)."""
+    repo.verrouiller(organisation)
+    organisation.parametres = {**(organisation.parametres or {}), CLE_ZONES: reglages}
     repo.valider()
     return organisation
 

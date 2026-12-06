@@ -117,14 +117,24 @@ test.describe("Tableau de bord orienté décision", () => {
     await expect(bouton).toBeFocused();
   });
 
-  test("compte neuf : aucune section vide ni chiffre inventé", async ({ page }) => {
+  test("compte neuf : premiers pas au lieu de sections vides, premier espace créé sur place", async ({ page }) => {
     await inscrireEtConnecter(page);
-    await expect(page.getByRole("heading", { level: 2, name: "À faire aujourd'hui" })).toBeVisible();
-    await expect(page.getByText(/^Aucun espace suivi : /)).toBeVisible();
-    for (const titre of ["Sécheresse (VigiEau)", "Indicateurs clés", "État des espaces"]) {
+    const premiersPas = page.getByRole("region", { name: /Bienvenue sur GreenGuard/ });
+    await expect(premiersPas).toBeVisible();
+    await expect(premiersPas.getByRole("progressbar", { name: "Premiers pas" })).toHaveAttribute("aria-valuenow", "0");
+    for (const titre of ["À faire aujourd'hui", "Sécheresse (VigiEau)", "Indicateurs clés", "État des espaces"]) {
       await expect(page.getByRole("heading", { name: titre })).toHaveCount(0);
     }
-    await expect(page.getByText("Pas encore de bilan hydrique")).toBeVisible();
+    await expect(page.getByText("Pas encore de bilan hydrique")).toHaveCount(0);
+
+    await premiersPas.getByRole("button", { name: "Ajouter un espace" }).click();
+    const dialogue = page.getByRole("dialog", { name: "Nouvel espace vert" });
+    await dialogue.getByLabel(/Nom de l'espace/).fill("Premier square");
+    await dialogue.getByLabel(/Latitude/).fill("45.7640");
+    await dialogue.getByLabel(/Longitude/).fill("4.8357");
+    await dialogue.getByRole("button", { name: "Créer maintenant" }).click();
+    await expect(premiersPas).toBeHidden();
+    await expect(page.getByRole("heading", { level: 2, name: "À faire aujourd'hui" })).toBeVisible();
   });
 
   test("synthèse sécheresse indisponible : message honnête, le reste du tableau de bord est servi", async ({ page }) => {
@@ -140,7 +150,7 @@ test.describe("Tableau de bord orienté décision", () => {
   test("compte neuf et synthèse sécheresse en échec : pas de bloc sécheresse sans objet", async ({ page }) => {
     await page.route("**/secheresse/etat", (route) => route.fulfill({ status: 500, json: { detail: "Erreur simulée." } }));
     await inscrireEtConnecter(page);
-    await expect(page.getByText(/^Aucun espace suivi : /)).toBeVisible();
+    await expect(page.getByRole("region", { name: /Bienvenue sur GreenGuard/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sécheresse (VigiEau)" })).toHaveCount(0);
   });
 

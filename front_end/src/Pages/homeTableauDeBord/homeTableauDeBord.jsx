@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { Activity, AlertTriangle, CalendarClock, CheckCircle, Clock, Cpu, RefreshCw, Sun } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, AlertTriangle, CalendarClock, CheckCircle, Clock, Cpu, RefreshCw, Sun, Thermometer } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { estAnnulation, useActualisationPeriodique, useHorloge, useTitrePage } from "../../lib/hooks";
@@ -14,8 +14,11 @@ import { ModaleArrosage } from "../../components/interventions/ModaleArrosage";
 import {
   AccesRapides, AFaireAujourdhui, EtatEspaces, IndicateursCles, SyntheseSecheresse,
 } from "./sectionsTableauDeBord";
+import { PremiersPas } from "./PremiersPas";
 
 const INTERVALLE_RAFRAICHISSEMENT_MS = 30000;
+// Une actualisation plus courte n'affiche pas « Actualisation… » (pas de clignotement toutes les 30 s)
+const DELAI_LIBELLE_ACTUALISATION_MS = 800;
 // Au-delà, les données affichées sont signalées comme anciennes (l'actualisation automatique a dû échouer)
 const DONNEES_ANCIENNES_MS = 2 * 60 * 1000;
 // Le bilan est recalculé chaque heure par le worker : au-delà de deux cycles manqués, les mesures sont en retard
@@ -54,6 +57,15 @@ function IndicateurFraicheur({ derniereMaj, echec, actualisation, calcul, onActu
   const age = derniereMaj ? maintenant - derniereMaj : 0;
   const anciennes = Boolean(derniereMaj) && (echec || age > DONNEES_ANCIENNES_MS);
   const mesuresEnRetard = calcul && maintenant - calcul > MESURES_EN_RETARD_MS;
+  const [lente, setLente] = useState(false);
+  useEffect(() => {
+    if (!actualisation) return undefined;
+    const minuterie = setTimeout(() => setLente(true), DELAI_LIBELLE_ACTUALISATION_MS);
+    return () => {
+      clearTimeout(minuterie);
+      setLente(false);
+    };
+  }, [actualisation]);
   return (
     <div className="flex flex-wrap items-center gap-2 normal-case tracking-normal font-medium">
       <span
@@ -87,7 +99,7 @@ function IndicateurFraicheur({ derniereMaj, echec, actualisation, calcul, onActu
         </span>
       )}
       {/* Place réservée (invisible hors chargement) : la barre ne saute pas toutes les 30 s */}
-      <span className={actualisation ? "text-fg-muted" : "invisible"} aria-hidden={!actualisation}>Actualisation…</span>
+      <span className={lente ? "text-fg-muted" : "invisible"} aria-hidden={!lente}>Actualisation…</span>
       <button
         type="button"
         onClick={() => {
@@ -240,6 +252,17 @@ export default function HomeTableauDeBord() {
 
   const calcul = dernierCalcul(capteurs);
   const metrics = dashboard.metrics;
+
+  // Aucun espace : premiers pas au lieu de cartes vides
+  if (!(metrics?.espaces_suivis > 0) && capteurs.length === 0) {
+    return (
+      <div className="space-y-8 text-fg-soft">
+        <h1 className="text-3xl font-bold tracking-tight text-fg">Tableau de bord</h1>
+        <PremiersPas user={user} peutGerer={peut(user, "gestion")} onEspaceCree={actualiser} />
+        <AccesRapides user={user} />
+      </div>
+    );
+  }
   const isSain = dashboard.statut === "Sain";
   const sante = metrics?.sante_globale_percent;
 
@@ -278,6 +301,17 @@ export default function HomeTableauDeBord() {
           </p>
         )}
       </div>
+
+      {/* ÉPISODE DE CHALEUR PRÉVU (J à J+2) : espaces fréquentés par un public sensible à arroser en priorité */}
+      {dashboard?.canicule && (
+        <Alert ton="alerte" className="flex items-start gap-3">
+          <Thermometer size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <div>
+            <p className="font-bold">Épisode de chaleur prévu</p>
+            <p className="mt-1 font-normal">{dashboard.canicule.texte}</p>
+          </div>
+        </Alert>
+      )}
 
       {/* SYNTHÈSE */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

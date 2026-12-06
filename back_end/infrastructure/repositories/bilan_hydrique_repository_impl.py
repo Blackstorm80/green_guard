@@ -1,9 +1,10 @@
 from datetime import date
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from domain.logic.impact import JourBilan
-from domain.models import BilanHydriqueJournalier, EspaceVert
+from domain.models import ESPACE_ACTIF, BilanHydriqueJournalier, EspaceVert
 from domain.ports.bilan_hydrique_repository import IBilanHydriqueRepository
 
 
@@ -45,6 +46,15 @@ class BilanHydriqueRepositoryImpl(IBilanHydriqueRepository):
             .all()
         )
 
+    def cumul_et0(self, espace_id: int, du: date, au: date) -> tuple[float, int]:
+        b = BilanHydriqueJournalier
+        somme, jours = (
+            self.db.query(func.coalesce(func.sum(b.et0_mm), 0.0), func.count(b.et0_mm))
+            .filter(b.espace_id == espace_id, b.date >= du, b.date <= au, b.et0_mm.isnot(None))
+            .one()
+        )
+        return float(somme or 0.0), int(jours or 0)
+
     def lister_periode_organisation(self, organisation_id: int, du: date, au: date) -> list[tuple[int, JourBilan]]:
         # Colonnes seules (pas d'objets ORM) : un an de bilans de 200 espaces = 73 000 lignes
         b = BilanHydriqueJournalier
@@ -52,7 +62,7 @@ class BilanHydriqueRepositoryImpl(IBilanHydriqueRepository):
             self.db.query(b.espace_id, b.date, b.statut_hydrique, b.indice_stress, b.stress_sanitaire, b.et0_mm,
                           b.kl, b.pluie_efficace_mm, b.etc_mm, b.taw_mm, b.raw_mm, b.epuisement_debut_mm)
             .join(EspaceVert, EspaceVert.id == b.espace_id)
-            .filter(EspaceVert.organisation_id == organisation_id, b.date >= du, b.date <= au)
+            .filter(EspaceVert.organisation_id == organisation_id, ESPACE_ACTIF, b.date >= du, b.date <= au)
             .order_by(b.espace_id, b.date)
             .all()
         )

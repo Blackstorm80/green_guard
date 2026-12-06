@@ -13,6 +13,10 @@ os.environ["ENABLE_SCHEDULER"] = "false"
 # TestClient parle HTTP : un cookie Secure ne serait jamais renvoyé
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["ENABLE_DOCS"] = "true"
+# Aucun service externe réel : ni suivi des erreurs, ni clé météo commerciale lue depuis un .env local
+os.environ["ENVIRONNEMENT"] = "test"
+os.environ["SENTRY_DSN"] = ""
+os.environ["OPEN_METEO_API_KEY"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -55,6 +59,9 @@ class FausseMeteo(IMeteoService):
         self.prevision_disponible = True
         self.aujourd_hui: date | None = None   # jour de départ de la prévision (sinon : aujourd'hui, Europe/Paris)
         self.appels_prevision: list[tuple[float, float]] = []
+        # Température maximale prévue : par décalage (sinon None, inconnue) ; par point, prioritaire
+        self.temperatures_max: dict[int, float] = {}
+        self.temperatures_max_par_point: dict[tuple[float, float], dict[int, float]] = {}
 
     def recuperer_conditions_actuelles(self, latitude, longitude, maintenant: datetime) -> ConditionsMeteo:
         self.appels += 1
@@ -83,9 +90,10 @@ class FausseMeteo(IMeteoService):
             raise MeteoIndisponibleError("indisponible")
         from config import settings
         debut = self.aujourd_hui or datetime.now(settings.fuseau).date()
+        temperatures = self.temperatures_max_par_point.get((latitude, longitude), self.temperatures_max)
         return [
             PrevisionJournaliere(debut + timedelta(days=i), *self.prevision.get(i, (self.et0, 0.0, 0.0)),
-                                 source="test-prevision")
+                                 source="test-prevision", temperature_max_c=temperatures.get(i))
             for i in range(8)
         ]
 

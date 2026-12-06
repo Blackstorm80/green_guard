@@ -34,6 +34,8 @@ class LectureCapteur:
     sante_percent: float | None
     statut: str
     timestamp: datetime | None
+    # « modele » ou « capteur » (domain/logic/exploitation.py) ; None sans mesure
+    source_mesure: str | None = None
     # Termes du dernier bilan FAO-56 (None pour un bilan antérieur au modèle)
     reserve_max_mm: float | None = None
     reserve_facilement_utilisable_mm: float | None = None
