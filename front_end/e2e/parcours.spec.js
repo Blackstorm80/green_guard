@@ -88,6 +88,40 @@ test.describe("Parcours critiques", () => {
     await expect(archives.getByText("Aucun espace archivé.")).toBeVisible();
   });
 
+  test("importer des espaces depuis un tableur : aperçu, validation, bilan", async ({ page }) => {
+    await inscrireEtConnecter(page);
+    await page.goto("/espaces");
+    await page.getByRole("button", { name: "Importer", exact: true }).click();
+    const dialogue = page.getByRole("dialog", { name: "Importer des espaces" });
+    await expect(dialogue).toBeVisible();
+
+    // Coordonnées dans le fichier (format Excel français) : aucun appel au géocodage de l'IGN
+    const csv = "Nom;Commune;Latitude;Longitude;Surface (m²);Type de sol\n"
+      + "Parc Import E2E;Lyon;45,7640;4,8357;1 200;Limoneux\n"
+      + "Square Import E2E;Lyon;45,7590;4,8420;;\n"
+      + "Jardin sans position;;;;;\n";
+    await dialogue.getByLabel("Fichier CSV").setInputFiles({ name: "patrimoine.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await dialogue.getByRole("button", { name: "Analyser le fichier" }).click();
+
+    // Aperçu : rien n'est encore créé, chaque ligne est contrôlée
+    await expect(dialogue.getByRole("heading", { name: /^3 lignes lues : 2 prêtes à importer ; 1 avec erreur/ })).toBeFocused();
+    await expect(dialogue.getByRole("listitem").filter({ hasText: "L'aperçu" })).toHaveAttribute("aria-current", "step");
+    const tableau = dialogue.getByRole("table", { name: "Lignes du fichier et leur contrôle" });
+    await expect(tableau.getByRole("row")).toHaveCount(4);
+    await dialogue.getByRole("button", { name: /^Avec erreur/ }).click();
+    await expect(tableau.getByRole("row")).toHaveCount(2);
+    await expect(tableau).toContainText("Position manquante");
+
+    await dialogue.getByRole("button", { name: "Importer 2 espaces" }).click();
+    await expect(dialogue.getByRole("status").filter({ hasText: "2 espaces créés" })).toBeVisible();
+    await expect(dialogue.getByRole("link", { name: "Parc Import E2E" })).toBeVisible();
+    await expect(dialogue.getByRole("table", { name: "Lignes non importées et leur contrôle" })).toContainText("Jardin sans position");
+    await dialogue.getByRole("button", { name: "Terminer" }).click();
+    await expect(dialogue).toBeHidden();
+    await expect(page.getByRole("button", { name: "Modifier Parc Import E2E" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Modifier Square Import E2E" })).toBeVisible();
+  });
+
   test("carnet de santé : ouvrir la fiche d'un espace qui vient d'être créé", async ({ page }) => {
     await inscrireEtConnecter(page);
     await creerEspace(page, "Parc Carnet E2E");

@@ -173,7 +173,7 @@ faire du catalogue l'outil qui sert à concevoir les espaces.
 - **V1. Inventaire végétal.** Section « Végétation » du carnet de l'espace : strates (gazon, prairie, massif de
   vivaces, arbustes, arbres, couvre-sol, minéral) avec leur part de surface, puis les espèces présentes choisies
   dans le catalogue (nombre de sujets ou part de surface). Les plantations sous garantie (B07) pointent vers une
-  fiche du catalogue au lieu d'un texte libre ; l'import par tableur (F03) accepte une colonne « espèces ». Une
+  fiche du catalogue au lieu d'un texte libre ; l'import par tableur (F03, livré sans elle) acceptera une colonne « espèces ». Une
   espèce absente du catalogue reste saisissable et signalée, pour enrichir le catalogue ensuite.
 - **V2. Arrosage calibré.** Coefficient paysager calculé par la méthode WUCOLS (KL = ks × kd × kmc : espèce,
   densité, microclimat), pondéré par les surfaces ; profondeur racinaire déduite de la strate dominante ; une

@@ -5,6 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 ## [Non publié]
 
 ### Ajouté
+- Import du patrimoine depuis un tableur CSV (`GET /espaces-verts/import/modele.csv`, `POST
+  /espaces-verts/import?mode=apercu|validation`, gestionnaire) : encodage et séparateur détectés, en-têtes synonymes,
+  contrôles par ligne (erreurs et avertissements), géocodage des adresses par la Géoplateforme de l'IGN en une requête
+  par fichier, aperçu sans écriture puis création des lignes valides en une transaction et recalcul des zones.
+  Champs `adresse`, `code_postal` et `geocodage_score` des espaces (migration `f02_import_patrimoine`), variables
+  `GEOCODAGE_URL` et `GEOCODAGE_TIMEOUT_S`. Front : assistant « Importer » en trois étapes dans la page Espaces.
 - Zones intelligentes automatiques : regroupement hiérarchique par distance réelle (rayon maximal, ou nombre fixe de
   zones) avec critères de séparation (source d'eau, sol, exposition, besoin en eau), noms tirés des quartiers et des
   villes, recalcul automatique à chaque création, modification utile, archivage, restauration ou suppression d'un

@@ -162,11 +162,19 @@ class EspaceVert(Base):
     __table_args__ = (
         CheckConstraint(_in("source_eau", SOURCES_EAU), name="source_eau"),
         CheckConstraint(_in("sensibilite", SENSIBILITES), name="sensibilite"),
+        CheckConstraint("geocodage_score IS NULL OR (geocodage_score >= 0 AND geocodage_score <= 1)",
+                        name="geocodage_score"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     nom = Column(String, nullable=False)
     ville = Column(String, nullable=True)
+    # Adresse postale (facultative, renseignée surtout par l'import du patrimoine)
+    adresse = Column(String(200), nullable=True)
+    code_postal = Column(String(10), nullable=True)
+    # Confiance de la position trouvée par géocodage de l'adresse (score BAN de 0 à 1) ; NULL : position saisie
+    # (ou lue dans le fichier importé). Remise à NULL quand la position est corrigée à la main.
+    geocodage_score = Column(Float, nullable=True)
     zone = Column(String, nullable=True)
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)

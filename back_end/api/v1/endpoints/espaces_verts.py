@@ -174,6 +174,8 @@ def update_espace_vert(
     modifies = {cle for cle, valeur in champs.items() if getattr(espace, cle) != valeur}
     for key, value in champs.items():
         setattr(espace, key, value)
+    if modifies & {"latitude", "longitude"}:
+        espace.geocodage_score = None       # position corrigée à la main : ce n'est plus celle du géocodage
     espace = EspaceVertRepositoryImpl(db).save(espace)
     return _zones_a_jour(db, current_user, espace) if modifies & CHAMPS_DES_ZONES else espace
 

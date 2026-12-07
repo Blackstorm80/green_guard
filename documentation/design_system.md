@@ -167,7 +167,8 @@ puis retiré de la barre d'adresse ; le désabonnement n'a lieu qu'au clic sur �
 
 - **En-tête** sur une ligne : titre et état « Zones et niveaux VigiEau mis à jour automatiquement » avec le lien
   « Régler les zones » (`/parametres#zones`) ; actions à droite, sans retour à la ligne (`whitespace-nowrap`) :
-  « Archives » (administrateur, visible aussi sur mobile) et « Ajouter un espace » (bouton flottant sur mobile).
+  « Archives » (administrateur, visible aussi sur mobile), « Importer » et « Ajouter un espace » (bouton flottant sur
+  mobile).
   Aucun bouton de recalcul ni d'actualisation : ce sont des tâches automatiques. Recherche dans un seul cadre.
 - **Création en deux étapes** (`AddSpaceModal`, libellés et jauge dans `src/lib/creationEspace.js`, tests
   `npm run test:unitaires`) : indicateur d'étapes (`<ol>`, étape courante `aria-current="step"`, étape franchie
@@ -176,6 +177,16 @@ puis retiré de la barre d'adresse ; le désabonnement n'a lieu qu'au clic sur �
   ou « Continuer » (validation native du formulaire avant de passer). Étape 2 « Le terrain » : surface, sol,
   source d'eau, public sensible, date de plantation, « Réglages experts » repliés (`<details>`, champs vides =
   « Auto »). La saisie est conservée en revenant en arrière.
+- **Import d'un tableur** (`ImportModal`, résumés et filtres dans `src/lib/importEspaces.js`, tests
+  `npm run test:unitaires`) : assistant en trois étapes avec le même indicateur que la création
+  (`components/ui/Etapes.jsx` ; sur mobile, seul le libellé de l'étape courante est visible, les autres restent lus).
+  « Le fichier » : consignes au-dessus du champ, « Télécharger le modèle », champ fichier CSV ; taille et format
+  contrôlés avant l'envoi. « L'aperçu » : phrase de synthèse qui reçoit le focus, encodage et séparateur lus,
+  colonnes ignorées, géocodage (adresses trouvées, source IGN citée), filtres « Toutes », « Avec erreur »,
+  « À vérifier » (boutons `aria-pressed` avec leur nombre de lignes), tableau avec légende (`caption`), en-tête figé,
+  200 lignes affichées au plus, statut en badge (« Prête », « À vérifier », « Erreur ») et motifs en couleur ;
+  « Importer N espaces » désactivé quand rien n'est importable. « Le bilan » : espaces créés (liens vers leur
+  carnet), lignes non importées avec leur motif. Accès : bouton « Importer » de l'en-tête, lien de l'état vide.
 - **Pas d'aide sous les champs** : un exemple dans le `placeholder` (« Ex. Square de la Mairie », « Auto : 52 mm »)
   suffit ; une explication indispensable va dans le libellé, jamais dans un paragraphe sous le champ.
 - **Premiers pas** (tableau de bord d'une organisation sans espace, `PremiersPas.jsx`) : région « Bienvenue sur

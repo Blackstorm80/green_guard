@@ -39,6 +39,7 @@ from domain.logic.secheresse import (
     plage_autorisee,
     priorite_secheresse,
 )
+from domain.logic.tableur import cellule_sure
 from domain.models import Intervention, RestrictionSecheresse
 from domain.ports.restriction_secheresse_repository import IRestrictionSecheresseRepository, LigneRegistre
 from domain.ports.vigieau import IVigieauService, NiveauVigieau, VigieauIndisponibleError, VigieauInjoignableError
@@ -49,8 +50,6 @@ SOURCE = ("Niveaux : VigiEau (api.vigieau.gouv.fr), au point de chaque espace. R
           "sécheresse 2023, paramétrables par l'administrateur ; l'arrêté préfectoral en vigueur fait foi.")
 COLONNES_REGISTRE = ("Date/heure", "Espace", "Commune", "Volume (L)", "Niveau VigiEau", "Plage autorisée",
                      "Dérogation", "Zone d'alerte", "Agent")
-# Une cellule commençant par l'un de ces caractères serait interprétée comme une formule par un tableur
-DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")
 BOM = "\ufeff"
 AGENT_INCONNU = "inconnu (compte supprimé ou non renseigné)"
 # Erreurs VigiEau successives au-delà desquelles une actualisation cesse d'interroger les espaces suivants
@@ -387,8 +386,7 @@ def controler_arrosage(
 
 
 def _cellule(valeur) -> str:
-    texte = "" if valeur is None else str(valeur)
-    return f"'{texte}" if texte.startswith(DEBUTS_FORMULE) else texte
+    return cellule_sure(valeur)
 
 
 def _volume(volume_l: float | None) -> str:

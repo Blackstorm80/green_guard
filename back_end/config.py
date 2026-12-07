@@ -57,6 +57,11 @@ class Settings:
     vigieau_url: str = field(default_factory=lambda: os.getenv("VIGIEAU_URL", "https://api.vigieau.gouv.fr/api/zones"))
     vigieau_timeout_s: float = field(default_factory=lambda: float(os.getenv("VIGIEAU_TIMEOUT_S", "10")))
 
+    # Import du patrimoine : géocodage des adresses par la Géoplateforme de l'IGN (Base Adresse Nationale, sans clé).
+    # URL fixée par l'exploitant ; le géocodage par lot est appelé sur {GEOCODAGE_URL}/search/csv.
+    geocodage_url: str = field(default_factory=lambda: os.getenv("GEOCODAGE_URL", "https://data.geopf.fr/geocodage"))
+    geocodage_timeout_s: float = field(default_factory=lambda: float(os.getenv("GEOCODAGE_TIMEOUT_S", "30")))
+
     # Envoi d'e-mails (point du matin) : sans SMTP_HOST, les messages sont seulement journalisés, jamais en échec.
     # SMTP_SECURITE : starttls (port 587), ssl (port 465) ou aucune (relais local, Mailpit en développement).
     smtp_host: str | None = field(default_factory=lambda: os.getenv("SMTP_HOST") or None)
@@ -106,6 +111,11 @@ class Settings:
             raise RuntimeError(f"VIGIEAU_URL doit être une URL https ({self.vigieau_url!r}).")
         if not 0 < self.vigieau_timeout_s <= 60:
             raise RuntimeError(f"VIGIEAU_TIMEOUT_S hors bornes ({self.vigieau_timeout_s}, attendu entre 0 et 60 s).")
+        if not self.geocodage_url.startswith("https://"):
+            raise RuntimeError(f"GEOCODAGE_URL doit être une URL https ({self.geocodage_url!r}).")
+        if not 0 < self.geocodage_timeout_s <= 120:
+            raise RuntimeError(
+                f"GEOCODAGE_TIMEOUT_S hors bornes ({self.geocodage_timeout_s}, attendu entre 0 et 120 s).")
         if self.smtp_securite not in SECURITES_SMTP:
             raise RuntimeError(f"SMTP_SECURITE invalide ({self.smtp_securite!r}) : {', '.join(SECURITES_SMTP)}.")
         if not 0 < self.smtp_port < 65536:
