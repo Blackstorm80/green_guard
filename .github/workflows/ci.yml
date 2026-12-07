@@ -83,7 +83,7 @@ jobs:
 
   e2e:
     name: Bout en bout (pile Docker, Playwright, audit axe WCAG AA)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [backend, frontend]
     env:
       SECRET_KEY: cle-ci-e2e-uniquement-0123456789abcdef0123  # gitleaks:allow (clé factice de test)

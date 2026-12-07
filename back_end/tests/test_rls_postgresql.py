@@ -260,8 +260,13 @@ def test_parcours_api_sous_rls(base_rls, client, meteo):
     assert client.get(f"{API}/capteurs/dashboard", headers=bob).json()["statut"] == "Sain"
     assert len(client.get(f"{API}/notifications/", headers=alice).json()) == 1
     assert client.get(f"{API}/notifications/", headers=bob).json() == []
+    zones_bob = client.get(f"{API}/zones/", headers=bob).json()
+    assert len(zones_bob) == 1
     assert client.post(f"{API}/zones/clustering/rebuild", headers=alice).status_code == 201
-    assert client.get(f"{API}/zones/", headers=bob).json() == []
+    zones_alice = client.get(f"{API}/zones/", headers=alice).json()
+    assert len(zones_alice) == 1
+    assert client.get(f"{API}/zones/", headers=bob).json() == zones_bob
+    assert {zone["id"] for zone in zones_alice}.isdisjoint(zone["id"] for zone in zones_bob)
     assert client.get(f"{API}/vegetal/etat-global", headers=bob).json()["total_espaces"] == 1
     # Plantations et tournée : cloisonnées sous RLS
     assert client.post(f"{API}/espaces-verts/{espace_alice['id']}/plantations", headers=alice, json={
