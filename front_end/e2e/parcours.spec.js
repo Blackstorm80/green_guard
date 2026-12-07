@@ -20,7 +20,8 @@ test.describe("Parcours critiques", () => {
   test("inscription, tableau de bord vide, déconnexion", async ({ page, context }) => {
     await inscrireEtConnecter(page);
     await expect(page.getByRole("heading", { level: 1, name: "Tableau de bord" })).toBeVisible();
-    await expect(page.getByText("Aucun espace vert enregistré pour le moment.")).toBeVisible();
+    // Organisation sans espace : premiers pas à la place des indicateurs, vides de sens à zéro espace
+    await expect(page.getByRole("region", { name: /Bienvenue sur GreenGuard/ })).toBeVisible();
 
     // La session vit dans un cookie httpOnly : rien n'est lisible côté JavaScript
     expect(await page.evaluate(() => document.cookie)).toBe("");

@@ -17,12 +17,13 @@ export function Modal({ titre, description, onClose, children, largeur = "max-w-
     refOnClose.current = onClose;
   });
 
-  // Élément qui avait le focus à l'ouverture, capturé une seule fois
-  // (en mode strict, React rejoue l'effet : la seconde capture viserait le champ de la modale)
+  // Élément qui avait le focus à l'ouverture, lu au premier rendu : un champ `autoFocus` de la modale prend le
+  // focus pendant le commit, avant tout effet ; lu dans l'effet, l'origine serait ce champ et le focus ne
+  // reviendrait pas au bouton d'ouverture. Initialisation paresseuse : une seule lecture, mode strict compris.
   const refOrigine = useRef(null);
+  if (refOrigine.current === null) refOrigine.current = document.activeElement;
 
   useEffect(() => {
-    refOrigine.current ??= document.activeElement;
     const origine = refOrigine.current;
     const boite = refBoite.current;
     // Premier champ de saisie en priorité (plutôt que le bouton Fermer)
