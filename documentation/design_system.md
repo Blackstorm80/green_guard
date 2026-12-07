@@ -163,6 +163,38 @@ libellé relié, aide reliée par `aria-describedby`) « Point du matin par e-ma
 puis retiré de la barre d'adresse ; le désabonnement n'a lieu qu'au clic sur « Me désabonner du point du matin »
 (un analyseur de liens ne désabonne personne) ; lien incomplet, invalide ou expiré signalé en clair.
 
+### Espaces et zones (`/espaces`), création d'un espace, premiers pas
+
+- **En-tête** sur une ligne : titre et état « Zones et niveaux VigiEau mis à jour automatiquement » avec le lien
+  « Régler les zones » (`/parametres#zones`) ; actions à droite, sans retour à la ligne (`whitespace-nowrap`) :
+  « Archives » (administrateur, visible aussi sur mobile) et « Ajouter un espace » (bouton flottant sur mobile).
+  Aucun bouton de recalcul ni d'actualisation : ce sont des tâches automatiques. Recherche dans un seul cadre.
+- **Création en deux étapes** (`AddSpaceModal`, libellés et jauge dans `src/lib/creationEspace.js`, tests
+  `npm run test:unitaires`) : indicateur d'étapes (`<ol>`, étape courante `aria-current="step"`, étape franchie
+  annoncée « (terminée) »), jauge « Fiche complète à X % » (`role="progressbar"`) avec un encouragement court.
+  Étape 1 « L'essentiel » : nom, type, ville, latitude et longitude, bouton « Ma position » ; « Créer maintenant »
+  ou « Continuer » (validation native du formulaire avant de passer). Étape 2 « Le terrain » : surface, sol,
+  source d'eau, public sensible, date de plantation, « Réglages experts » repliés (`<details>`, champs vides =
+  « Auto »). La saisie est conservée en revenant en arrière.
+- **Pas d'aide sous les champs** : un exemple dans le `placeholder` (« Ex. Square de la Mairie », « Auto : 52 mm »)
+  suffit ; une explication indispensable va dans le libellé, jamais dans un paragraphe sous le champ.
+- **Premiers pas** (tableau de bord d'une organisation sans espace, `PremiersPas.jsx`) : région « Bienvenue sur
+  GreenGuard », progression « 0 / 3 » (`role="progressbar"`), trois étapes numérotées (ajouter un espace, sur place ;
+  premières doses ; point du matin), étape faite cochée et annoncée « (fait) ». Les cartes de statut, santé et
+  indicateurs, vides de sens à zéro espace, ne sont pas affichées. Rôles sans gestion : message simple.
+- **États vides distincts** : distinguer « rien n'existe encore » (catalogue non installé : explication et qui
+  contacter) de « aucun résultat pour cette recherche » (rappel du terme et bouton « Effacer la recherche »).
+- **Libellé « Actualisation… »** : affiché seulement si l'actualisation dure plus de 800 ms (pas de clignotement
+  toutes les 30 s), place toujours réservée.
+
+**Paramètres → Zones intelligentes** (`#zones`, `ZonesIntelligentes.jsx`, résumé et critères dans `src/lib/zones.js`) :
+phrase de résumé des réglages en vigueur, choix du mode en cartes radio (« Automatique » / « Nombre fixe »),
+curseur du rayon (0,2 à 10 km, valeur affichée) ou nombre de zones, critères en pastilles à cocher, deux
+interrupteurs (`role="switch"`) pour le recalcul automatique et la notification, « Enregistrer et recalculer » et
+« Recalculer maintenant » ; résultat dans une région `aria-live`, zones actuelles en pastilles. Lecture seule
+(`fieldset disabled`) pour les rôles sans gestion. Un lien `/parametres#…` fait défiler jusqu'à la section, une
+fois ses données chargées.
+
 ## 6. Heures, durées et fraîcheur des données
 
 Règle : **toute heure, date du jour ou durée relative affichée avance toute seule**, sans recharger la

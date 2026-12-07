@@ -150,6 +150,52 @@ Effort : S = quelques jours, M = 2 à 4 semaines, L = 1 à 2 mois, pour une peti
 - **Satellite.** Seuls les grands espaces sont observables : environ 0,2 ha pour l'indice de vigueur (NDVI), 0,5 ha pour l'indice d'eau (NDMI). Il faut d'abord la carte et PostGIS. Le quota gratuit de Copernicus (10 000 unités de traitement par mois) suffit pour un client, pas pour plusieurs.
 - **Biocontrôle.** Il dépend de la composition végétale, et un expert (FREDON ou INRAE) doit valider le modèle avant toute alerte.
 
+### La végétation de chaque espace, au cœur de l'arrosage (étapes à venir)
+
+*Ajouté le 7 décembre 2026 à la demande du porteur de projet ; prolonge la piste « Composition végétale » (D02).*
+
+**Le constat.** La dose d'un espace repose aujourd'hui sur un seul coefficient paysager saisi à la main (0,8 par
+défaut) : un massif de lavandes et un gazon reçoivent le même calcul. Le catalogue (1 258 plantes et 80 auxiliaires
+issus d'iNaturalist) n'alimente aucun calcul : il ne contient que les noms, la famille, la photo, et un pH et un
+besoin en eau estimés pour 63 plantes seulement. Les plantations suivies pendant leur garantie (B07) sont saisies
+en texte libre, sans lien avec le catalogue.
+
+**L'objectif.** Savoir ce qui pousse dans chaque espace, en déduire un arrosage calibré sur les besoins réels, et
+faire du catalogue l'outil qui sert à concevoir les espaces.
+
+| Étape | Ce que ça apporte | Dépend de | Effort |
+|---|---|---|---|
+| V1. Inventaire végétal de l'espace | Chaque espace décrit par ses strates et ses espèces, choisies dans le catalogue | — | M |
+| V2. Arrosage calibré par la végétation | Coefficient et profondeur racinaire calculés à partir de ce qui est planté | V1, agronome (D-4) | M |
+| V3. Catalogue enrichi | Caractéristiques utiles à l'arrosage et à la conception, sourcées | sources et licences | M à L |
+| V4. Concevoir un espace à partir du catalogue | Palette proposée selon les contraintes, besoin en eau connu avant de planter | V2, V3 | L |
+
+- **V1. Inventaire végétal.** Section « Végétation » du carnet de l'espace : strates (gazon, prairie, massif de
+  vivaces, arbustes, arbres, couvre-sol, minéral) avec leur part de surface, puis les espèces présentes choisies
+  dans le catalogue (nombre de sujets ou part de surface). Les plantations sous garantie (B07) pointent vers une
+  fiche du catalogue au lieu d'un texte libre ; l'import par tableur (F03) accepte une colonne « espèces ». Une
+  espèce absente du catalogue reste saisissable et signalée, pour enrichir le catalogue ensuite.
+- **V2. Arrosage calibré.** Coefficient paysager calculé par la méthode WUCOLS (KL = ks × kd × kmc : espèce,
+  densité, microclimat), pondéré par les surfaces ; profondeur racinaire déduite de la strate dominante ; une
+  surcharge manuelle reste possible. « Pourquoi cette dose ? » cite la végétation retenue. WUCOLS est un référentiel
+  californien : les classes et facteurs doivent être validés par l'agronome partenaire (décision D-4) avant de
+  servir aux doses.
+- **V3. Catalogue enrichi.** Caractéristiques à ajouter : strate et port, classe de besoin en eau et tolérance à la
+  sécheresse, profondeur racinaire, exposition (soleil, mi-ombre, ombre), rusticité, sols et pH tolérés, taille
+  adulte et croissance, statut indigène ou envahissant, potentiel allergisant, toxicité, intérêt pour les
+  pollinisateurs, résistance à la chaleur urbaine. Chaque valeur garde sa source et son niveau de confiance ; aucune
+  valeur n'est inventée (les 63 estimations par famille actuelles seront marquées comme telles). Sources à vérifier,
+  licences comprises : TAXREF (MNHN) pour les noms et statuts, Floriscope (Plante & Cité) pour les végétaux
+  d'ornement, Baseflor, RNSA pour les pollens, listes régionales d'espèces exotiques envahissantes. Une organisation
+  peut compléter ses propres fiches sans modifier la référence commune.
+- **V4. Concevoir un espace.** Assistant « Composer un espace » : contraintes (sol, exposition, source d'eau,
+  fréquence des restrictions VigiEau, public sensible, surface) → palette proposée depuis le catalogue (sobre en
+  eau, indigène, peu allergisante, diversifiée selon la règle 10-20-30), besoin en eau annuel estimé avant
+  plantation (m³ et €, avec le simulateur de conversion de B09) et comparaison de variantes. La composition retenue
+  devient l'inventaire de V1 et les plantations sous garantie. Prolongement naturel : la palette végétale 2050.
+
+Ordre conseillé : V1 puis V2 (gain immédiat sur la justesse des doses), V3 en continu dès V1, V4 ensuite.
+
 ### Confiance & conformité
 
 | Piste | Ce que ça apporte | Effort | Horizon |
@@ -207,12 +253,14 @@ En parallèle :
 - Multi-organisations. C'est le prérequis pour vendre à une deuxième collectivité ; d'ici là, une instance par client.
 - Curseur J+7, alertes actionnables, mode terrain, plantations et tournées, bulletin pour l'élu.
 - Générateur du rapport d'impact (premier rapport de saison complet à l'automne).
-- Composition végétale, connexion unique OIDC, capteurs si un pilote est équipé.
+- Végétation de chaque espace, étapes V1 et V2 (§ 3), demandée en priorité par le porteur de projet ; connexion
+  unique OIDC, capteurs si un pilote est équipé.
 
 **v2 (S2 2027) : élargir la valeur**
 
 - PostGIS, puis satellite (PostGIS et carte d'abord).
 - Simulateur de conversion, priorités canicule, biocontrôle (après la composition).
+- Catalogue enrichi et conception d'espaces à partir du catalogue (étapes V3 et V4, § 3).
 - Données ouvertes, prestataires et contrats, API publique si un client la demande.
 
 **Au-delà**

@@ -64,12 +64,12 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 |---|---|---|---|
 | `/auth` | public (limité en débit) | public | `POST /login` (formulaire OAuth2), `POST /register` (JSON, crée une organisation), `POST /logout` |
 | `/users` | connecté | connecté (soi-même) | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`, `point_du_matin`), `PUT /me/preferences` (`point_du_matin` : point du matin par e-mail, tous les rôles ; `null` ou absent : inchangé), `GET /me/notifications?limit=10` (mêmes champs que `GET /notifications/`) |
-| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L, `seuil_canicule_c` de 25 à 45 °C (défaut 33), `et0_annuelle_defaut_mm` de 300 à 2 000 mm (défaut 750) ; les clés `secheresse` et `impact` y sont ignorées et conservées) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
+| `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L, `seuil_canicule_c` de 25 à 45 °C (défaut 33), `et0_annuelle_defaut_mm` de 300 à 2 000 mm (défaut 750) ; les clés `secheresse`, `impact` et `zones` y sont ignorées et conservées) ; `GET /moi/zones` (tout membre : réglages des zones intelligentes, `personnalises`, zones actuelles) ; `PUT /moi/zones` (gestionnaire : réglages validés, 422 sinon ; zones recalculées aussitôt et renvoyées, § 4) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
 | `/espaces-verts` | connecté | gestionnaire | CRUD ; `DELETE /{id}` **archive** l'espace (`archive_le` ; historique, bilans, arrosages et registre conservés ; il sort des listes et des calculs), `GET /archives` et `POST /{id}/restaurer` (gestionnaire), `DELETE /{id}?definitif=true&confirmation=<nom exact>` : suppression définitive réservée à l'admin, sur un espace archivé (403 / 409 / 422) ; champs (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative, `sensibilite` `aucune`/`ecole`/`creche`/`ehpad`/`hopital`/`autre` (défaut `aucune`, jamais vide)) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision, `temperature_max_c` par jour et `canicule` ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) ; `POST /{id}/simulation-conversion` `{couvert_cible}` (gestionnaire) et `GET /{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris) : simulateur de conversion, calcul seul (§ 4) |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
 | `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
 | `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements, `canicule` ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
-| `/zones` | connecté | gestionnaire | `GET /`, `POST /clustering/rebuild` |
+| `/zones` | connecté | gestionnaire | `GET /` (zones de l'organisation) ; `POST /clustering/rebuild` (recalcul immédiat selon les réglages ; 400 sans espace actif). Le recalcul est par ailleurs automatique (§ 4) |
 | `/capteurs` | connecté | — | `GET /dashboard` (synthèse, lectures avec `dose_recommandee`, `decision` et `date_bascule` de la prévision à 7 jours, `secheresse` (niveau VigiEau du jour, priorité d'arrosage, `prioritaire_canicule`), `date_calcul`, météo extérieure, `canicule` : « épisode de chaleur prévu » et espaces prioritaires) |
 | `/interventions` | connecté | technicien (création, suivi) ; gestionnaire (suppression) | `GET /urgent`, CRUD ; un arrosage terminé avec un volume est compté dans le bilan (`arrosage_compte_mm` en lecture, § 4) ; un arrosage interdit par l'arrêté sécheresse est refusé (**409**, motif dans `detail`), sinon son registre est figé (`realisee_par`, `secheresse_*`, `avertissement_secheresse`) |
 | `/secheresse` | connecté | voir colonne Contenu | `GET /etat` (tout membre : niveau VigiEau du jour par espace, par priorité d'arrosage, canicule d'abord, synthèse et `canicule`) ; `POST /actualiser` (gestionnaire, admin : relevé immédiat) ; `GET /registre?du&au` (CSV ; gestionnaire, admin **et lecteur**, technicien exclu ; dates de 2000-01-01 à 2100-12-31, 3 ans au plus) |
@@ -418,6 +418,11 @@ registre prêt pour un contrôle.
   le DPO de la collectivité et à inscrire au registre des traitements.
 - **Isolation** : la table `restrictions_secheresse` est soumise à la RLS PostgreSQL (via l'espace) ;
   l'état et le registre sont filtrés sur l'organisation.
+- **Changement de niveau notifié** : au premier relevé du jour d'un espace, le worker compare le niveau au dernier
+  niveau connu des 7 jours précédents ; s'il diffère, notification `niveau_secheresse` (« Square Gare : niveau
+  sécheresse passé de vigilance à alerte renforcée (restrictions renforcées). ») aux destinataires des alertes de
+  l'organisation, une fois par jour. Pas de notification au tout premier relevé. Le front relève lui-même les
+  niveaux manquants du jour (`POST /secheresse/actualiser`, silencieux) quand un espace n'en a pas encore.
 
 ### Plantations sous garantie
 `domain/logic/plantations.py`, `application/use_cases/plantations.py`, table `plantations` (migration
@@ -668,9 +673,30 @@ et rendues actionnables par `domain/logic/notifications.py` et `application/use_
   tous les comptes existants : l'abonnement n'est jamais présumé), `users.point_du_matin_envoye_le`.
 
 ### Zones intelligentes
-`domain/logic/clustering.py` : K-Means sur les coordonnées projetées en km. Nombre de zones
-dans `clustering_configs.n_clusters` (configuration de l'organisation, sinon celle de l'instance,
-sinon 5). Les zones appartiennent à l'organisation : un recalcul remplace celles de toute l'organisation. Les centroïdes et rayons sont en coordonnées réelles.
+`domain/logic/zones.py` (calculs purs), `application/use_cases/zones.py`, réglages dans
+`organisations.parametres.zones` (`GET`/`PUT /organisations/moi/zones`, écriture sous `verrouiller` comme les autres
+clés dédiées).
+- **Regroupement** : classification hiérarchique à lien complet (scikit-learn, distances précalculées) sur la
+  distance réelle entre espaces (haversine, km) augmentée d'une pénalité par critère choisi qui diffère :
+  `source_eau`, `sol`, `exposition`, `besoin_eau` (classe du coefficient paysager : < 0,5 faible, ≤ 0,8 moyen,
+  fort au-delà). Une valeur inconnue d'un côté ne sépare pas. Mode `auto` (défaut) : le nombre de zones découle du
+  rayon maximal `rayon_max_km` (0,2 à 20, défaut 1,5) ; deux espaces d'une zone sont à moins de 2 × rayon et deux
+  espaces séparés par un critère choisi ne sont jamais réunis. Mode `fixe` : exactement `nombre_zones` (1 à 30,
+  au plus une par espace). Critère par défaut : `source_eau` (deux ressources, deux arrêtés VigiEau possibles).
+- **Noms** : quartier saisi le plus fréquent (champ `zone` de l'espace, préfixé de la ville : « Lyon — Croix-Rousse »),
+  sinon ville, sinon « Zone N » ; doublons numérotés. Zones ordonnées du nord au sud (noms stables).
+- **Recalcul automatique** (`recalcul_auto`, défaut vrai) après la création d'un espace, sa modification (seulement si
+  un champ utile au regroupement change : position, ville, quartier, source d'eau, sol, exposition, coefficient),
+  son archivage, sa restauration ou sa suppression définitive, et à chaque enregistrement des réglages. Il ne fait
+  jamais échouer l'action qui l'a déclenché (erreur journalisée, transaction annulée). Les zones appartiennent à
+  l'organisation : un recalcul remplace toutes les siennes ; aucune zone sans espace. Le worker met à jour la santé
+  moyenne des zones après chaque passage, sans changer le découpage.
+- **Notification** (`notifier`, défaut vrai) : quand le découpage change (nombre de zones, ou espaces déjà zonés dont
+  les compagnons de zone changent ; un espace ajouté dans une zone existante ne compte pas), notification
+  `zones_modifiees` (« Zones recalculées automatiquement : 3 zone(s) (avant : 2). ») aux gestionnaires et
+  administrateurs actifs, sauf l'auteur de l'action.
+- `domain/logic/clustering.py` ne fournit plus que la distance (haversine) et la couleur des jauges ; l'ancien K-Means
+  n'est plus appelé et la table `clustering_configs` n'est plus lue (conservée, à retirer avec une migration).
 
 ## 5. Configuration (variables d'environnement)
 

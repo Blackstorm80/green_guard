@@ -5,6 +5,19 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 ## [Non publié]
 
 ### Ajouté
+- Zones intelligentes automatiques : regroupement hiérarchique par distance réelle (rayon maximal, ou nombre fixe de
+  zones) avec critères de séparation (source d'eau, sol, exposition, besoin en eau), noms tirés des quartiers et des
+  villes, recalcul automatique à chaque création, modification utile, archivage, restauration ou suppression d'un
+  espace, notification `zones_modifiees` aux gestionnaires (sauf l'auteur). Réglages `GET`/`PUT
+  /organisations/moi/zones` et rubrique « Zones intelligentes » dans Paramètres (« Enregistrer et recalculer »,
+  « Recalculer maintenant »). `POST /zones/clustering/rebuild` répond 400 sans espace actif.
+- Mode sécheresse : changement de niveau VigiEau d'un espace notifié par le worker (`niveau_secheresse`, une fois
+  par jour) ; niveaux manquants du jour relevés automatiquement par la page Espaces.
+- Front : création d'un espace en deux étapes (« L'essentiel », « Le terrain ») avec jauge de complétude, bouton
+  « Ma position » et réglages experts repliés ; premiers pas sur le tableau de bord d'une organisation sans espace ;
+  états vides distincts dans le catalogue (non installé / recherche sans résultat).
+- Feuille de route : la végétation de chaque espace au cœur de l'arrosage (inventaire, arrosage calibré, catalogue
+  enrichi, conception d'espaces à partir du catalogue), `documentation/pistes_evolution.md` § 3.
 - Alertes actionnables et point du matin par e-mail : notifications enrichies (espace, zone de regroupement,
   `action_possible` `planifier_arrosage`/`voir`, `arrosage_en_attente`, `reporte_jusqu_au`) ; `POST
   /notifications/{id}/planifier` (technicien et plus : arrosage planifié avec la dose recommandée, contrôle
@@ -74,6 +87,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
   (`OPEN_METEO_API_KEY`). Front : « Archiver l'espace » et vue « Espaces archivés » de l'administrateur.
 
 ### Modifié
+- Page Espaces : boutons « Recalculer les zones » et « Actualiser VigiEau » retirés (tâches automatiques), en-tête
+  sur une ligne avec lien vers les réglages des zones, bouton « Archives » accessible sur mobile ; aides sous les
+  champs retirées des fenêtres de création et de modification ; libellé « Actualisation… » du tableau de bord
+  différé de 800 ms.
 - Migration `0002_organisations` : « Organisation par défaut » pour les données existantes ; rôles
   `manager` et `user` → `gestionnaire` ; l'ancien propriétaire d'un espace devient son créateur (`cree_par`).
 - L'inscription crée une nouvelle organisation dont le compte est administrateur (provisoire, avant l'invitation).
