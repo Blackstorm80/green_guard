@@ -1,29 +1,99 @@
+# Pile complète : docker compose up --build  →  front http://localhost:3000, API http://localhost:8000
+# (documentation interactive /docs : ENABLE_DOCS=true dans .env, à réserver au développement)
+# Variables lues depuis .env à la racine (voir .env.example). SECRET_KEY est obligatoire.
+# API et front ne sont publiés que sur l'interface locale : en production, le reverse proxy TLS
+# installé sur l'hôte est le seul point d'entrée (API_BIND / FRONT_BIND pour s'en écarter).
 services:
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: greenguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-greenguard_dev}
+      POSTGRES_DB: greenguard
+    ports:
+      - "127.0.0.1:5432:5432"   # accessible depuis le poste uniquement, jamais depuis le réseau
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U greenguard -d greenguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build:
       context: ./back_end
-      dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
-      - "8000:8000"
-    volumes:
-      # Monter le code local dans le conteneur pour le live-reload
-      # On monte dans /app/back_end pour respecter la structure de package
-      - ./back_end:/app/back_end
-    command: uvicorn back_end.main:app --host 0.0.0.0 --port 8000 --reload
+      - "${API_BIND:-127.0.0.1}:8000:8000"
+    environment: &env_backend
+      DATABASE_URL: postgresql://greenguard:${POSTGRES_PASSWORD:-greenguard_dev}@db:5432/greenguard
+      SECRET_KEY: ${SECRET_KEY:?Définir SECRET_KEY dans .env (voir .env.example)}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}   # http://localhost est un contexte sécurisé pour les navigateurs
+      HSTS: ${HSTS:-false}                    # true uniquement derrière HTTPS
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-10}         # connexion : par identifiant ; inscription : par IP (par minute)
+      AUTH_RATE_LIMIT_IP: ${AUTH_RATE_LIMIT_IP:-100}  # connexion : par IP (large, une collectivité partage une IP)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1}  # proxys dont X-Forwarded-For est cru (uvicorn)
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}              # /docs, /redoc, /openapi.json
+      FUSEAU_HORAIRE: ${FUSEAU_HORAIRE:-Europe/Paris} # jour du bilan hydrique et de la météo journalière
+      VIGIEAU_URL: ${VIGIEAU_URL:-https://api.vigieau.gouv.fr/api/zones}  # mode sécheresse (niveau par espace)
+      VIGIEAU_TIMEOUT_S: ${VIGIEAU_TIMEOUT_S:-10}
+      # Point du matin par e-mail (worker) : sans SMTP_HOST, les e-mails sont seulement journalisés.
+      # Développement : SMTP_HOST=mailpit, SMTP_PORT=1025, SMTP_SECURITE=aucune et `--profile dev`.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITE: ${SMTP_SECURITE:-starttls}        # starttls (587), ssl (465), aucune (relais local)
+      SMTP_UTILISATEUR: ${SMTP_UTILISATEUR:-}
+      SMTP_MOT_DE_PASSE: ${SMTP_MOT_DE_PASSE:-}
+      SMTP_EXPEDITEUR: ${SMTP_EXPEDITEUR:-GreenGuard <ne-pas-repondre@localhost>}
+      APP_URL: ${APP_URL:-}                           # liens des e-mails ; défaut : FRONTEND_URL
+      POINT_DU_MATIN_HEURE: ${POINT_DU_MATIN_HEURE:-7}
+      ENVIRONNEMENT: ${ENVIRONNEMENT:-production}   # production | developpement | test
+      OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}   # offre commerciale Open-Meteo (vide : usage non commercial)
+      SENTRY_DSN: ${SENTRY_DSN:-}                   # suivi des erreurs Sentry/GlitchTip (vide : désactivé)
+      LOG_FORMAT: json
+      ENABLE_SCHEDULER: "false"               # le job tourne dans le service worker (ADR-5)
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Tâches planifiées (bilan hydrique horaire) : UNE seule instance
+  worker:
+    build:
+      context: ./back_end
+    restart: unless-stopped
+    command: ["python", "worker.py"]
+    environment: *env_backend
+    healthcheck:
+      disable: true            # pas de serveur HTTP dans le worker
+    depends_on:
+      backend:
+        condition: service_healthy   # le backend applique les migrations au démarrage
 
   frontend:
     build:
-      context: ./front_end # Assurez-vous que ce chemin est correct
-      dockerfile: Dockerfile
+      context: ./front_end
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
+    restart: unless-stopped
+    environment:
+      API_ORIGIN: ${API_ORIGIN:-http://localhost:8000}   # autorisée par la CSP (connect-src)
     ports:
-      - "3000:80" # On accède au frontend via http://localhost:3000
-    volumes:
-      - ./front_end:/app
-      - /app/node_modules # Ne pas écraser les node_modules du conteneur
+      - "${FRONT_BIND:-127.0.0.1}:3000:80"
     depends_on:
       - backend
 
-# Plus tard, vous pourrez ajouter d'autres services ici, comme une base de données PostgreSQL
-#  database:
-#    image: "postgres:15-alpine"
-#    ...
+  # Développement seulement (`docker compose --profile dev up`) : capte les e-mails envoyés par le worker et
+  # les affiche sur http://localhost:8025. SMTP sur le port 1025 du réseau interne (non publié).
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"   # interface web, accessible depuis le poste uniquement
+
+volumes:
+  postgres_data:

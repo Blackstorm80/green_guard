@@ -1,148 +1,189 @@
-import { useState } from "react";
-import { X, Sprout, MapPin, Activity } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, Crosshair, Sparkles } from "lucide-react";
 import { api } from "../../services/api";
-import { useAuth } from "../../context/AuthContext";
+import { Modal } from "../../components/ui/Modal";
+import { Button } from "../../components/ui/Button";
+import { Alert } from "../../components/ui/Card";
+import { Champ, ChoixSensibilite, ChoixSourceEau, Choix } from "./champsEspace";
+import { aujourdhuiSaisie, nombreOuVide, TYPES_ESPACE, TYPES_SOL } from "../../lib/referentiels";
+import { completudeFiche, ETAPES_CREATION } from "../../lib/creationEspace";
 
+const INITIAL = {
+  nom: "", type_espace: "Parc", ville: "", latitude: "", longitude: "",
+  surface_m2: "", type_sol: "", source_eau: "reseau", sensibilite: "aucune", date_plantation: "",
+  ph_actuel: "", profondeur_racinaire: "", reserve_utile_max: "", coefficient_cultural: "",
+};
+
+/** Indicateur d'étapes : pastilles numérotées, l'étape courante annoncée (aria-current). */
+function Etapes({ courante }) {
+  return (
+    <ol className="flex items-center gap-3" aria-label="Étapes de la création">
+      {ETAPES_CREATION.map((etape, index) => {
+        const faite = index < courante;
+        const active = index === courante;
+        return (
+          <li key={etape} className="flex flex-1 items-center gap-3" aria-current={active ? "step" : undefined}>
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+              faite ? "bg-primary text-on-accent" : active ? "border-2 border-primary text-primary" : "border border-line-strong text-fg-muted"}`}>
+              {faite ? <Check size={16} aria-hidden /> : index + 1}
+            </span>
+            <span className={`text-sm font-semibold ${active ? "text-fg" : "text-fg-muted"}`}>
+              {etape}
+              {faite && <span className="sr-only"> (terminée)</span>}
+            </span>
+            {index < ETAPES_CREATION.length - 1 && <span aria-hidden className={`h-0.5 flex-1 rounded ${faite ? "bg-primary" : "bg-line"}`} />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Jauge de complétude : plus la fiche est remplie, plus les conseils d'arrosage sont précis. */
+function JaugeCompletude({ valeurs }) {
+  const { pourcentage, message } = completudeFiche(valeurs);
+  return (
+    <div className="rounded-xl border border-line bg-surface-raised p-3">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="flex items-center gap-2 font-semibold text-fg">
+          <Sparkles size={16} aria-hidden className="text-primary" /> Fiche complète à {pourcentage} %
+        </span>
+        <span className="text-fg-muted">{message}</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Complétude de la fiche"
+           aria-valuemin={0} aria-valuemax={100} aria-valuenow={pourcentage}>
+        <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${pourcentage}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Création d'un espace en deux étapes : l'essentiel (5 champs, dont la position), puis le terrain (facultatif,
+ * 5 champs) et des réglages experts repliés. L'espace peut être créé dès la première étape : les valeurs omises
+ * sont déduites par le serveur (réserve utile FAO-56, profondeur selon le type d'espace, réseau d'eau potable).
+ */
 export default function AddSpaceModal({ onClose, onSuccess }) {
-  const { user } = useAuth();
-  
-  const [formData, setFormData] = useState({
-    // 1. Général & DTO
-    nom: "",
-    type_espace: "Parc",
-    localisation: "", // Sera rempli par ville + coordonées
-    ville: "",
-    latitude: "",
-    longitude: "",
-    
-    // 2. Agronomie (Champs requis par ton DTO)
-    plante_id: 1, 
-    surface_m2: "",
-    type_sol: "argileux",
-    ph_sol: 7.0,
-    exposition_reelle: "Soleil",
-    
-    // 3. Paramètres Techniques
-    reserve_utile_max: 100,
-    coefficient_cultural: 0.8,
-    zone: "",
-    gerant_id: null
-  });
+  const [valeurs, setValeurs] = useState(INITIAL);
+  const [etape, setEtape] = useState(0);
+  const [erreur, setErreur] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const [localisation, setLocalisation] = useState("");
+  const formulaire = useRef(null);
+  const onChange = (e) => setValeurs((v) => ({ ...v, [e.target.name]: e.target.value }));
+  const lie = { valeurs, onChange };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!user?.id) return;
+  const essentielValide = () => formulaire.current?.reportValidity() ?? true;
 
+  const utiliserMaPosition = () => {
+    if (!navigator.geolocation) {
+      setLocalisation("La géolocalisation n'est pas disponible sur cet appareil.");
+      return;
+    }
+    setLocalisation("Recherche de votre position…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setValeurs((v) => ({ ...v, latitude: coords.latitude.toFixed(5), longitude: coords.longitude.toFixed(5) }));
+        setLocalisation("Position renseignée.");
+      },
+      () => setLocalisation("Position refusée ou introuvable : saisissez les coordonnées."),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const creer = async () => {
+    if (etape === 0 && !essentielValide()) return;
+    setErreur("");
+    setEnvoi(true);
     try {
-      const payload = {
-        ...formData,
-        user_id: user.id,
-        // Conversion explicite pour le DTO (Strings -> Numbers)
-        surface_m2: parseFloat(formData.surface_m2) || 0,
-        latitude: parseFloat(formData.latitude) || 0,
-        longitude: parseFloat(formData.longitude) || 0,
-        ph_sol: parseFloat(formData.ph_sol) || 7.0,
-        reserve_utile_max: parseFloat(formData.reserve_utile_max) || 100,
-        coefficient_cultural: parseFloat(formData.coefficient_cultural) || 0.8,
-        plante_id: parseInt(formData.plante_id) || 1,
-        // Fusion pour le champ 'localisation' du DTO
-        localisation: `${formData.ville} (${formData.latitude}, ${formData.longitude})`
-      };
-
-      await api.createEspace(payload);
+      // Le propriétaire est déduit de la session côté serveur : aucun user_id envoyé
+      await api.createEspace({
+        nom: valeurs.nom.trim(),
+        type_espace: valeurs.type_espace || undefined,
+        ville: valeurs.ville.trim() || undefined,
+        latitude: Number(valeurs.latitude),
+        longitude: Number(valeurs.longitude),
+        surface_m2: nombreOuVide(valeurs.surface_m2),
+        type_sol: valeurs.type_sol || undefined,
+        source_eau: valeurs.source_eau,
+        sensibilite: valeurs.sensibilite,
+        date_plantation: valeurs.date_plantation || undefined,
+        ph_actuel: nombreOuVide(valeurs.ph_actuel),
+        profondeur_racinaire: nombreOuVide(valeurs.profondeur_racinaire),
+        reserve_utile_max: nombreOuVide(valeurs.reserve_utile_max),
+        coefficient_cultural: nombreOuVide(valeurs.coefficient_cultural),
+      });
       onSuccess();
       onClose();
     } catch (err) {
-      console.error("Erreur DTO détaillée :", err);
+      setErreur(err.message);
+    } finally {
+      setEnvoi(false);
     }
   };
 
+  const continuer = () => {
+    if (essentielValide()) setEtape(1);
+  };
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl max-h-[95vh] overflow-y-auto">
-        
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <h2 className="text-2xl font-black text-white">Configuration du Site</h2>
-            <p className="text-slate-500 text-sm">Paramétrage complet des données agronomiques</p>
+    <Modal titre="Nouvel espace vert" onClose={onClose} largeur="max-w-2xl">
+      <form ref={formulaire} noValidate={etape === 1} className="space-y-6"
+            onSubmit={(e) => { e.preventDefault(); if (etape === 0) continuer(); else creer(); }}>
+        <Etapes courante={etape} />
+        <JaugeCompletude valeurs={valeurs} />
+
+        {etape === 0 ? (
+          <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <legend className="sr-only">L'essentiel</legend>
+            <Champ {...lie} nom="nom" label="Nom de l'espace" required placeholder="Ex. Square de la Mairie" className="sm:col-span-2" autoFocus />
+            <Choix {...lie} nom="type_espace" label="Type d'espace" options={TYPES_ESPACE} />
+            <Champ {...lie} nom="ville" label="Ville ou commune" placeholder="Ex. Saint-Priest" />
+            <Champ {...lie} nom="latitude" label="Latitude" type="number" step="any" min="-90" max="90" required placeholder="45.764" />
+            <Champ {...lie} nom="longitude" label="Longitude" type="number" step="any" min="-180" max="180" required placeholder="4.835" />
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+              <Button variante="secondaire" taille="sm" icone={Crosshair} onClick={utiliserMaPosition}>Ma position</Button>
+              <span role="status" className="text-sm text-fg-muted">{localisation}</span>
+            </div>
+          </fieldset>
+        ) : (
+          <>
+            <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <legend className="sr-only">Le terrain (facultatif)</legend>
+              <Champ {...lie} nom="surface_m2" label="Surface (m²)" type="number" min="0" step="any" placeholder="Ex. 1200" autoFocus />
+              <Choix {...lie} nom="type_sol" label="Type de sol" options={TYPES_SOL} />
+              <ChoixSourceEau {...lie} />
+              <ChoixSensibilite {...lie} />
+              <Champ {...lie} nom="date_plantation" label="Date de plantation" type="date" max={aujourdhuiSaisie()} />
+            </fieldset>
+            <details className="rounded-xl border border-line p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-fg-soft">Réglages experts</summary>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Champ {...lie} nom="profondeur_racinaire" label="Profondeur racinaire (cm)" type="number" min="1" step="any" placeholder="Auto" />
+                <Champ {...lie} nom="reserve_utile_max" label="Réserve utile (mm)" type="number" min="1" step="any" placeholder="Auto" />
+                <Champ {...lie} nom="coefficient_cultural" label="Coefficient paysager" type="number" min="0.1" max="3" step="0.05" placeholder="0,8" />
+                <Champ {...lie} nom="ph_actuel" label="pH du sol" type="number" min="0" max="14" step="0.1" placeholder="7" />
+              </div>
+            </details>
+          </>
+        )}
+
+        {erreur && <Alert ton="danger">{erreur}</Alert>}
+
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {etape === 0
+            ? <Button variante="fantome" onClick={onClose}>Annuler</Button>
+            : <Button variante="fantome" icone={ArrowLeft} onClick={() => setEtape(0)}>Retour</Button>}
+          <div className="flex flex-col-reverse gap-3 sm:flex-row">
+            {etape === 0 && (
+              <Button variante="secondaire" onClick={creer} chargement={envoi}>Créer maintenant</Button>
+            )}
+            {etape === 0
+              ? <Button type="submit">Continuer <ArrowRight size={16} aria-hidden /></Button>
+              : <Button type="submit" chargement={envoi}>{envoi ? "Création…" : "Créer l'espace"}</Button>}
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-white transition-colors">
-            <X size={24} />
-          </button>
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-8">
-          
-          {/* SECTION 1 : IDENTITÉ & TYPE */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2">Nom de l'espace</label>
-              <input required className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white outline-none focus:ring-1 focus:ring-green-500"
-                onChange={(e) => setFormData({...formData, nom: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2">Type d'espace</label>
-              <select className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white outline-none"
-                onChange={(e) => setFormData({...formData, type_espace: e.target.value})}>
-                <option value="Parc">Parc Public</option>
-                <option value="Jardin">Jardin Privé</option>
-                <option value="Toiture">Toiture Végétalisée</option>
-              </select>
-            </div>
-          </div>
-
-          {/* SECTION 2 : GÉO-LOCALISATION */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-slate-950/50 p-4 rounded-2xl border border-slate-800/50">
-            <div className="col-span-2">
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2">Ville / Commune</label>
-              <input required className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white outline-none"
-                onChange={(e) => setFormData({...formData, ville: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2">Lat</label>
-              <input type="number" step="any" required className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white outline-none"
-                onChange={(e) => setFormData({...formData, latitude: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2">Long</label>
-              <input type="number" step="any" required className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white outline-none"
-                onChange={(e) => setFormData({...formData, longitude: e.target.value})} />
-            </div>
-          </div>
-
-          {/* SECTION 3 : PARAMÈTRES AGRONOMIQUES  */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-[10px] font-bold text-green-500 uppercase mb-2">Type de Sol</label>
-              <select className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white text-sm"
-                onChange={(e) => setFormData({...formData, type_sol: e.target.value})}>
-                <option value="Argileux">Argileux</option>
-                <option value="Sableux">Sableux</option>
-                <option value="Limoneux">Limoneux</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-green-500 uppercase mb-2">pH Sol</label>
-              <input type="number" step="0.1" defaultValue="7.0" className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white"
-                onChange={(e) => setFormData({...formData, ph_sol: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-amber-500 uppercase mb-2">Réserv. Utile (mm)</label>
-              <input type="number" defaultValue="100" className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white"
-                onChange={(e) => setFormData({...formData, reserve_utile_max: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-blue-500 uppercase mb-2">Coeff. Cultural</label>
-              <input type="number" step="0.01" defaultValue="0.80" className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white"
-                onChange={(e) => setFormData({...formData, coefficient_cultural: e.target.value})} />
-            </div>
-          </div>
-
-          <button type="submit" className="w-full bg-green-600 hover:bg-green-500 text-white font-black py-4 rounded-2xl shadow-xl transition-all mt-4 uppercase tracking-widest">
-            Enregistrer le site 
-          </button>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

@@ -1,83 +1,79 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
-import { api } from '../services/api';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, SESSION_EXPIREE } from "../services/api";
 
 const AuthContext = createContext(null);
 
+/**
+ * La session vit dans un cookie httpOnly que JavaScript ne peut pas lire :
+ * l'état « connecté » est donc déduit de /users/me, jamais d'un jeton stocké côté navigateur.
+ */
 export const AuthProvider = ({ children }) => {
+  const navigate = useNavigate();
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => localStorage.getItem('access_token'));
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchUser = async () => {
-      // Le state 'token' est notre source de vérité.
-      if (token) {
-        setLoading(true);
-        try {
-          // On utilise le token du state pour vérifier la session
-          const userData = await api.getCurrentUser(token);
-          setUser(userData);
-        } catch (error) {
-          console.error("Session invalide, déconnexion automatique.", error);
-          // Si le token est mauvais, on déclenche la déconnexion
-          logout();
-        } finally {
-          setLoading(false);
-        }
-      } else {
-        // S'il n'y a pas de token, on s'assure que l'état est propre
-        setUser(null);
-        setLoading(false);
-      }
-    };
-
-    fetchUser();
-  }, [token]);
-
-  const login = async (email, password) => {
+  // Renvoie l'utilisateur chargé (null si non connecté) : la connexion en déduit la page d'accueil du rôle
+  const chargerUtilisateur = useCallback(async (signal) => {
     try {
-      // api.login gère l'appel et sauvegarde le token dans localStorage
-      const data = await api.login(email, password);
-      // On met à jour le state 'token', ce qui déclenchera le useEffect pour récupérer l'utilisateur
-      setToken(data.access_token);
-    } catch (error) {
-      console.error("Erreur lors de la tentative de connexion :", error);
-      // En cas d'échec, on nettoie tout token potentiellement invalide
-      localStorage.removeItem('access_token');
-      setToken(null);
+      const utilisateur = await api.getCurrentUser(signal);
+      setUser(utilisateur);
+      return utilisateur;
+    } catch (err) {
+      if (err.name === "AbortError") return null;
       setUser(null);
-      throw error;
+      return null;
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, []);
 
-  const logout = () => {
-    api.logout(); // Supprime le token du localStorage
+  useEffect(() => {
+    const controller = new AbortController();
+    chargerUtilisateur(controller.signal);
+    return () => controller.abort();
+  }, [chargerUtilisateur]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* cookie déjà invalide : rien à faire de plus côté serveur */
+    }
     setUser(null);
-    setToken(null);
-    // La redirection est maintenant gérée ici, dans la couche UI
-    window.location.href = "/login";
-  };
+    navigate("/login", { replace: true });
+  }, [navigate]);
 
-  const value = {
-    user,
-    token,
-    login,
-    logout,
-    isAuthenticated: !!token,
-    loading
-  };
+  // Une réponse 401 en cours de navigation (session expirée, compte désactivé…) ferme la session
+  useEffect(() => {
+    const surExpiration = () => {
+      setUser(null);
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener(SESSION_EXPIREE, surExpiration);
+    return () => window.removeEventListener(SESSION_EXPIREE, surExpiration);
+  }, [navigate]);
 
-  return (
-    <AuthContext.Provider value={value}>
-      {!loading && children}
-    </AuthContext.Provider>
+  const login = useCallback(async (email, password) => {
+    await api.login(email, password);
+    setLoading(true);
+    return chargerUtilisateur();
+  }, [chargerUtilisateur]);
+
+  // Après un changement de rôle ou de nom d'organisation : relit le profil sans écran de chargement
+  const rafraichirUtilisateur = useCallback(() => chargerUtilisateur(), [chargerUtilisateur]);
+
+  const value = useMemo(
+    () => ({ user, login, logout, loading, rafraichirUtilisateur, isAuthenticated: Boolean(user) }),
+    [user, login, logout, loading, rafraichirUtilisateur]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error("useAuth doit être utilisé dans un AuthProvider");
   return context;
 };
