@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "api-apercu", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "C:/Users/CESARB~1/AppData/Local/Temp/claude/s/622470319604/scratchpad/apercu/api.cmd"], "port": 8000 },
+    { "name": "front-apercu", "runtimeExecutable": "cmd", "runtimeArgs": ["/c", "C:/Users/CESARB~1/AppData/Local/Temp/claude/s/622470319604/scratchpad/apercu/front.cmd"], "port": 5173 }
+  ]
+}

@@ -1,56 +1,86 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
-from typing import Optional, Dict, Any
-import random
+from datetime import UTC, datetime
 
-router = APIRouter(prefix="/health", tags=["Diagnostic"])
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from api.deps.auth import get_current_user
+from api.v1.endpoints.capteurs import get_capteur_service
+from application.dto.capteurs import DiagnosticDTO
+from application.dto.exploitation import DisponibiliteDTO, EtatWorkerDTO
+from application.use_cases.bilans_hydriques import diagnostiquer_espace
+from application.use_cases.exploitation import disponibilite, etat_worker
+from application.use_cases.secheresse import evaluer_espace, restrictions_en_vigueur
+from config import settings
+from domain.logic.droits import ROLES_ADMINISTRATION
+from domain.logic.secheresse import regles_depuis_parametres
+from domain.models import User
+from infrastructure.database import get_db
+from infrastructure.repositories.bilan_hydrique_repository_impl import BilanHydriqueRepositoryImpl
+from infrastructure.repositories.espace_vert_repository_impl import EspaceVertRepositoryImpl
+from infrastructure.repositories.restriction_secheresse_repository_impl import RestrictionSecheresseRepositoryImpl
+from infrastructure.repositories.travail_planifie_repository_impl import TravailPlanifieRepositoryImpl
+from infrastructure.services.capteur_hybrid_service import CapteurHybridService
+
+router = APIRouter()
+
+
+def administrateur(current_user: User = Depends(get_current_user)) -> User:
+    """Administrateur d'une organisation ou de la plateforme."""
+    if current_user.role not in ROLES_ADMINISTRATION and not current_user.est_superadmin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permissions insuffisantes")
+    return current_user
+
 
 class DiagnosticRequest(BaseModel):
     espace_id: int
-    # On rend le champ optionnel avec Optional ou None
-    mesures: Optional[Dict[str, Any]] = None 
 
-@router.post("/diagnostic")
-def run_diagnostic(payload: DiagnosticRequest):
-    """
-    Récupère le diagnostic. Si aucune mesure n'est fournie, 
-    le système génère des données réelles simulées ou lit la DB.
-    """
-    # Si le front n'envoie rien, on génère nos données dynamiques ici
-    if payload.mesures is None:
-        temp = round(random.uniform(18.5, 27.0), 1)
-        hum_sol = random.randint(40, 70)
-        co2 = random.randint(450, 600)
-        hum_air = random.randint(50, 65)
-        lux = random.randint(3000, 4500)
-        pres = 1012
-    else:
-        # Sinon on utilise ce qui vient du front (cas particulier)
-        m = payload.mesures
-        temp = m.get("temperature", 20)
-        hum_sol = m.get("humidite_sol", 50)
-        hum_air = m.get("humidite_rel", 55)
-        co2 = m.get("co2", 500)
-        lux = m.get("luminosite", 3500)
-        pres = m.get("pression_atm", 1013)
 
-    # L'algorithme de décision 
-    if hum_sol < 45:
-        statut = "Attention"
-        message = "Humidité du sol faible. Arrosage suggéré."
-    else:
-        statut = "Sain"
-        message = "L'espace vert est dans des conditions optimales."
+@router.get("/live", tags=["Supervision"])
+def liveness():
+    """Sonde de vie (aucune dépendance)."""
+    return {"status": "ok"}
 
-    return {
-        "statut": statut,
-        "message": message,
-        "mesures": {
-            "temperature": temp,
-            "humidite_sol": hum_sol,
-            "humidite_rel": hum_air,
-            "co2": co2,
-            "luminosite": lux,
-            "pression_atm": pres
-        }
-    }
+
+@router.get("/ready", tags=["Supervision"], response_model=DisponibiliteDTO)
+def readiness(db: Session = Depends(get_db)):
+    """Sonde de disponibilité : 503 si la base est injoignable. Elle porte aussi l'âge du dernier passage du worker :
+    `status` vaut « degrade » au-delà de 2 h (ou après un passage en échec), sans faire échouer la sonde (200).
+
+    Publique (sondes de l'orchestrateur, sans session) : ni compteur ni message, seulement l'état et l'âge."""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Base de données indisponible"
+        ) from None
+    return disponibilite(TravailPlanifieRepositoryImpl(db), datetime.now(UTC))
+
+
+@router.get("/worker", tags=["Supervision"], response_model=EtatWorkerDTO)
+def etat_du_worker(db: Session = Depends(get_db), current_user: User = Depends(administrateur)):
+    """Signal de vie détaillé du worker (administrateur) : dernier début, dernière fin, statut, âge.
+
+    Les compteurs d'espaces et le message couvrent toutes les organisations de l'instance : ils ne sont servis qu'à
+    l'administrateur de la plateforme (`est_superadmin`), jamais à l'administrateur d'une seule organisation."""
+    return etat_worker(TravailPlanifieRepositoryImpl(db), datetime.now(UTC),
+                       detail_instance=bool(current_user.est_superadmin))
+
+
+@router.post("/diagnostic", response_model=DiagnosticDTO)
+def run_diagnostic(
+    payload: DiagnosticRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    capteurs: CapteurHybridService = Depends(get_capteur_service),
+):
+    """Diagnostic d'un espace de l'organisation à partir de ses dernières mesures réelles (lecture seule)."""
+    espace = EspaceVertRepositoryImpl(db).get_pour_organisation(payload.espace_id, current_user.organisation_id)
+    if espace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Espace vert introuvable")
+    aujourd_hui = datetime.now(settings.fuseau).date()
+    restriction = restrictions_en_vigueur([espace.id], aujourd_hui, RestrictionSecheresseRepositoryImpl(db))
+    evaluation = evaluer_espace(espace, restriction.get(espace.id),
+                                regles_depuis_parametres(current_user.organisation.parametres), aujourd_hui)
+    return diagnostiquer_espace(espace, capteurs, BilanHydriqueRepositoryImpl(db), evaluation)

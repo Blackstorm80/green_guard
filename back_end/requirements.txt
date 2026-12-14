@@ -1,19 +1,38 @@
-# --- Framework & Server ---
-fastapi
-uvicorn[standard]
+# Versions figées = versions testées (pytest vert). Mise à jour : modifier ici, relancer la suite.
 
-# --- Database & ORM ---
-sqlalchemy
-psycopg2-binary # Driver pour PostgreSQL, peut être changé pour un autre (ex: mysqlclient)
+# --- Framework & serveur ---
+fastapi==0.135.1
+uvicorn[standard]==0.41.0
 
-# --- Sécurité & Authentification ---
-passlib[bcrypt]>=1.7.4
+# --- Base de données ---
+SQLAlchemy==2.0.48
+psycopg2-binary==2.9.11
+alembic==1.18.4
 
-# --- Data Validation (inclus dans FastAPI mais bon à expliciter) ---
-pydantic
-scikit-learn
-python-weather
-requests
-python-weather
-websockets
-requests
+# --- Sécurité & authentification ---
+PyJWT==2.15.0
+bcrypt==5.0.0
+
+# --- Validation ---
+pydantic==2.12.5
+email-validator==2.3.0
+python-multipart==0.0.31
+
+# --- Configuration ---
+python-dotenv==1.2.2
+
+# --- Tâches planifiées ---
+APScheduler==3.11.2
+
+# --- Calcul (clustering des zones) ---
+scikit-learn==1.8.0
+numpy==2.4.2
+
+# --- HTTP sortant (Open-Meteo) ---
+requests==2.33.0
+
+# --- Suivi des erreurs (Sentry/GlitchTip, optionnel : actif seulement si SENTRY_DSN est défini) ---
+sentry-sdk==2.71.0
+
+# --- Fuseaux horaires (base IANA pour zoneinfo : absente sous Windows et dans l'image slim) ---
+tzdata==2026.5

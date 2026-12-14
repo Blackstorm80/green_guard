@@ -1,40 +1,59 @@
-# back_end/infrastructure/repositories/notification_repository_impl.py
-from typing import List
-from datetime import datetime, timedelta
+from collections.abc import Sequence
+from datetime import datetime
 
-from domain.ports.notification import INotificationRepository
-from domain.models import Notification
+from sqlalchemy import func, or_, update
+from sqlalchemy.orm import Session, selectinload
+
+from domain.logic.notifications import en_utc
+from domain.models import EspaceVert, Notification
+from domain.ports.notification_repository import INotificationRepository
+
 
 class NotificationRepositoryImpl(INotificationRepository):
-    """
-    Implémentation teste du repository de notifications.
-    Retourne des données en mémoire pour le développement.
-    """
-    def list_for_user(self, user_id: int, limit: int = 10) -> List[Notification]:
-        # Simule des notifications différentes selon l'utilisateur
-        now = datetime.utcnow()
-        
-        fake_notifications = [
-            Notification(
-                id=1, user_id=user_id, type="stress_hydrique", title="Stress hydrique élevé",
-                message=f"L'espace 'Parc Central' est en état critique.",
-                level="critical", is_read=False, created_at=now - timedelta(minutes=5)
-            ),
-            Notification(
-                id=2, user_id=user_id, type="maintenance", title="Maintenance programmée",
-                message="Une maintenance du système d'arrosage est prévue demain à 10h.",
-                level="info", is_read=False, created_at=now - timedelta(hours=2)
-            ),
-            Notification(
-                id=3, user_id=user_id, type="canicule", title="Alerte canicule",
-                message="Les températures dépasseront 35°C aujourd'hui. Pensez à vérifier les plantes fragiles.",
-                level="warning", is_read=True, created_at=now - timedelta(days=1)
-            ),
-        ]
-        
-        if user_id == 1: # Si c'est l'admin
-             fake_notifications.append(
-                Notification(id=4, user_id=1, type="system", title="API Météo", message="Le service météo a répondu avec une erreur 503.", level="critical", is_read=False, created_at=now - timedelta(minutes=30))
-             )
+    def __init__(self, db: Session):
+        self.db = db
 
-        return sorted(fake_notifications, key=lambda n: n.created_at, reverse=True)[:limit]
+    def lister(self, user_id: int, maintenant: datetime, inclure_reportees: bool, limite: int) -> list[Notification]:
+        requete = (
+            self.db.query(Notification)
+            .options(selectinload(Notification.espace).selectinload(EspaceVert.zones))
+            .filter(Notification.user_id == user_id)
+        )
+        if not inclure_reportees:
+            requete = requete.filter(or_(Notification.reporte_jusqu_au.is_(None),
+                                         Notification.reporte_jusqu_au <= maintenant))
+        return requete.order_by(Notification.cree_le.desc(), Notification.id.desc()).limit(limite).all()
+
+    def get_pour_utilisateur(self, notification_id: int, user_id: int) -> Notification | None:
+        return (
+            self.db.query(Notification)
+            .options(selectinload(Notification.espace).selectinload(EspaceVert.zones))
+            .filter(Notification.id == notification_id, Notification.user_id == user_id)
+            .first()
+        )
+
+    def alertes_du_meme_espace(self, user_id: int, espace_id: int, types: Sequence[str]) -> list[Notification]:
+        return self.db.query(Notification).filter(
+            Notification.user_id == user_id, Notification.espace_id == espace_id, Notification.type.in_(types),
+        ).all()
+
+    def marquer_toutes_lues(self, user_id: int) -> int:
+        resultat = self.db.execute(
+            update(Notification)
+            .where(Notification.user_id == user_id, Notification.est_lue.is_(False))
+            .values(est_lue=True)
+            .execution_options(synchronize_session=False)
+        )
+        return resultat.rowcount or 0
+
+    def reports_en_cours(self, user_ids: Sequence[int], espace_id: int, types: Sequence[str],
+                         maintenant: datetime) -> dict[int, datetime]:
+        if not user_ids:
+            return {}
+        lignes = (
+            self.db.query(Notification.user_id, func.max(Notification.reporte_jusqu_au))
+            .filter(Notification.user_id.in_(user_ids), Notification.espace_id == espace_id,
+                    Notification.type.in_(types), Notification.reporte_jusqu_au > maintenant)
+            .group_by(Notification.user_id)
+        )
+        return {user_id: en_utc(fin) for user_id, fin in lignes if fin is not None}

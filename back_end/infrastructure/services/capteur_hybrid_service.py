@@ -1,131 +1,128 @@
-from datetime import datetime
-import random
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+
+from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
 
-from domain.models import EspaceVert, Mesure, BilanHydriqueJournalier, ActionIrrigation
-from domain.logic.bilan_hydrique import calculer_bilan_hydrique_pour_jour
-from infrastructure.services.meteo_open_meteo import OpenMeteoService
+from domain.logic.arrosage import dose_recommandee
+from domain.logic.exploitation import FRAICHEUR_CAPTEUR, SOURCE_CAPTEUR
+from domain.logic.fao56 import COEFFICIENT_PAYSAGER_DEFAUT
+from domain.logic.prevision import EtatHydrique
+from domain.models import BilanHydriqueJournalier, Mesure
+from domain.ports.capteurs import STATUT_SANS_DONNEE, EspaceIdentifie, ICapteurService, LectureCapteur
 
-class CapteurHybridService:
-    def __init__(self, db_session: Session):
+
+def _arrondi(valeur: float | None) -> float | None:
+    return round(valeur, 1) if valeur is not None else None
+
+
+class CapteurHybridService(ICapteurService):
+    """Lit la dernière mesure et le dernier bilan hydrique en base.
+
+    « Hybride » : les mesures proviennent aujourd'hui du job météo planifié
+    (source « modele », pilotée par Open-Meteo et le bilan) et demain de capteurs IoT réels
+    (source « capteur »), sans changement pour les appelants. Une mesure capteur de moins de 6 h
+    est préférée à la mesure du modèle ; sinon, la mesure la plus récente est retenue.
+    """
+
+    def __init__(self, db_session: Session, horloge: Callable[[], datetime] | None = None):
         self.db = db_session
-        self.meteo_service = OpenMeteoService()
+        self.horloge = horloge or (lambda: datetime.now(UTC))
 
-    def lecture_actuelle(self, espace_id: int):
-        """
-        Récupère la télémétrie réelle ou simulée.
-        REMARQUE : Les clés correspondent exactement à LectureCapteurDTO.
-        """
-        # 1. Recherche de la dernière mesure en base de données
-        derniere_mesure = self.db.query(Mesure)\
-            .filter(Mesure.espace_id == espace_id)\
-            .order_by(desc(Mesure.timestamp))\
-            .first()
+    # Lecture par colonnes (et non par objets ORM complets) : le tableau de bord est la route la plus
+    # sollicitée, et l'hydratation de centaines d'objets coûtait l'essentiel du temps de réponse.
+    def _plus_recentes(self, ids: list[int], *conditions) -> dict[int, Row]:
+        derniere = (
+            select(Mesure.espace_id, func.max(Mesure.timestamp).label("ts"))
+            .where(Mesure.espace_id.in_(ids), *conditions)
+            .group_by(Mesure.espace_id)
+            .subquery()
+        )
+        requete = select(
+            Mesure.espace_id, Mesure.temperature, Mesure.humidite_sol,
+            Mesure.humidite_air, Mesure.co2, Mesure.timestamp, Mesure.source,
+        ).where(*conditions).join(
+            derniere, (Mesure.espace_id == derniere.c.espace_id) & (Mesure.timestamp == derniere.c.ts))
+        return {ligne.espace_id: ligne for ligne in self.db.execute(requete)}
 
-        if derniere_mesure:
-            return {
-                "espace_id": espace_id,
-                "temperature_c": float(derniere_mesure.temperature),
-                "humidite_percent": float(derniere_mesure.humidite_sol),
-                "luminosite_lux": int(getattr(derniere_mesure, 'luminosite', 2500)),
-                "co2_ppm": int(getattr(derniere_mesure, 'co2', 450)),
-                "o2_percent": 20.9,
-                "reserve_eau_mm": float(getattr(derniere_mesure, 'reserve_eau', 12.5)),
-                "timestamp": derniere_mesure.timestamp.isoformat() if hasattr(derniere_mesure.timestamp, 'isoformat') else str(derniere_mesure.timestamp)
-            }
+    def _dernieres_mesures(self, ids: list[int]) -> dict[int, Row]:
+        """Mesure capteur de moins de 6 h si elle existe, sinon la plus récente (2 requêtes au total)."""
+        mesures = self._plus_recentes(ids)
+        seuil = self.horloge() - FRAICHEUR_CAPTEUR
+        mesures.update(self._plus_recentes(ids, Mesure.source == SOURCE_CAPTEUR, Mesure.timestamp >= seuil))
+        return mesures
 
-        # 2.  simulation si aucune donnée n'est présente
+    def _derniers_bilans(self, ids: list[int]) -> dict[int, Row]:
+        b = BilanHydriqueJournalier
+        dernier = (
+            select(b.espace_id, func.max(b.date).label("d"))
+            .where(b.espace_id.in_(ids))
+            .group_by(b.espace_id)
+            .subquery()
+        )
+        requete = select(
+            b.espace_id, b.date, b.reserve_utile_fin_journee, b.indice_stress, b.statut_hydrique,
+            b.taw_mm, b.raw_mm, b.et0_mm, b.etc_mm, b.epuisement_fin_mm, b.version_modele, b.kl, b.pluie_mm,
+        ).join(
+            dernier, (b.espace_id == dernier.c.espace_id) & (b.date == dernier.c.d)
+        )
+        return {ligne.espace_id: ligne for ligne in self.db.execute(requete)}
+
+    @staticmethod
+    def _dose(bilan: Row, espace: EspaceIdentifie):
+        epuisement = bilan.epuisement_fin_mm
+        if epuisement is None:
+            epuisement = bilan.taw_mm - bilan.reserve_utile_fin_journee
+        return dose_recommandee(
+            epuisement, bilan.taw_mm, getattr(espace, "surface_m2", None),
+            getattr(espace, "type_irrigation", None), getattr(espace, "debit_arrosage_l_min", None),
+        )
+
+    @classmethod
+    def _termes(cls, bilan: Row | None, espace: EspaceIdentifie) -> dict:
+        """Termes FAO-56 du dernier bilan (restent à None pour un bilan historique-v1)."""
+        if bilan is None:
+            return {}
         return {
-            "espace_id": espace_id,
-            "temperature_c": round(random.uniform(19.0, 24.5), 1),
-            "humidite_percent": float(random.randint(40, 65)),
-            "luminosite_lux": random.randint(1500, 4000),
-            "co2_ppm": random.randint(420, 580),
-            "o2_percent": 20.9,
-            "reserve_eau_mm": round(random.uniform(8.0, 15.0), 1),
-            "timestamp": datetime.utcnow().isoformat()
+            "reserve_max_mm": _arrondi(bilan.taw_mm),
+            "reserve_facilement_utilisable_mm": _arrondi(bilan.raw_mm),
+            "reserve_percent": _arrondi(bilan.reserve_utile_fin_journee / bilan.taw_mm * 100)
+            if bilan.taw_mm else None,
+            "et0_mm": _arrondi(bilan.et0_mm),
+            "etc_mm": _arrondi(bilan.etc_mm),
+            "date_bilan": bilan.date,
+            "version_modele": bilan.version_modele,
+            "dose_recommandee": cls._dose(bilan, espace) if bilan.taw_mm is not None else None,
+            "etat_hydrique": EtatHydrique(
+                date=bilan.date, epuisement_mm=bilan.epuisement_fin_mm, taw_mm=bilan.taw_mm,
+                kl=bilan.kl or COEFFICIENT_PAYSAGER_DEFAUT, et0_mm=bilan.et0_mm, pluie_mm=bilan.pluie_mm,
+            ) if bilan.taw_mm is not None and bilan.epuisement_fin_mm is not None else None,
         }
 
-    def mise_a_jour_complete(self):
-        """
-        Logique métier : Calcule le bilan hydrique et génère de nouvelles mesures.
-        """
-        espaces = self.db.query(EspaceVert).all()
-        now = datetime.utcnow()
-
+    def lectures_actuelles(self, espaces: Sequence[EspaceIdentifie]) -> list[LectureCapteur]:
+        """Lectures de plusieurs espaces en 2 requêtes, quel que soit leur nombre."""
+        if not espaces:
+            return []
+        ids = [e.id for e in espaces]
+        mesures, bilans = self._dernieres_mesures(ids), self._derniers_bilans(ids)
+        lectures = []
         for espace in espaces:
-            # Récupération météo
-            meteo = self.meteo_service.recuperer_conditions_actuelles(
-                latitude=espace.latitude, longitude=espace.longitude, maintenant=now
-            )
-            
-            if not meteo or getattr(meteo, 'pluie', None) is None or getattr(meteo, 'et0', None) is None:
-                import logging
-                logging.warning(f"Données météo manquantes pour l'espace {espace.id} (et0 ou pluie absente). Calcul ignoré.")
-                continue
-
-            # Récupération bilan précédent
-            bilan_precedent = self.db.query(BilanHydriqueJournalier) \
-                .filter(BilanHydriqueJournalier.espace_id == espace.id) \
-                .order_by(desc(BilanHydriqueJournalier.date)) \
-                .first()
-
-            # Cumul irrigation
-            arrosage_mm = self.db.query(func.sum(ActionIrrigation.quantite_mm)) \
-                .filter(ActionIrrigation.espace_id == espace.id) \
-                .filter(func.date(ActionIrrigation.timestamp) == now.date()) \
-                .scalar() or 0.0
-
-            # Calcul via le coeur algorithmique
-            resultat_metier = calculer_bilan_hydrique_pour_jour(
-                espace_vert=espace,
-                bilan_precedent=bilan_precedent,
-                pluie_jour_mm=meteo.pluie,
-                et0_jour_mm=meteo.et0,
-                arrosage_jour_mm=arrosage_mm,
-                date_du_jour=now.date(),
-                stress_sanitaire_jour=None
-            )
-
-            # Sauvegarde Bilan
-            nouveau_bilan_db = BilanHydriqueJournalier(
+            mesure, bilan = mesures.get(espace.id), bilans.get(espace.id)
+            lectures.append(LectureCapteur(
                 espace_id=espace.id,
-                date=now.date(),
-                reserve_utile_fin_journee=resultat_metier.reserve_eau,
-                indice_stress=resultat_metier.indice_stress,
-                statut_hydrique=resultat_metier.statut_hydrique,
-                stress_sanitaire=resultat_metier.stress_sanitaire
-            )
-            self.db.add(nouveau_bilan_db)
-            
-            # Sauvegarde Mesure (Dashboard)
-            res_max = espace.reserve_utile_max if espace.reserve_utile_max > 0 else 1
-            humidite_percent = (resultat_metier.reserve_eau / res_max) * 100
-            
-            nouvelle_mesure = Mesure(
-                espace_id=espace.id,
-                temperature=meteo.temperature_c,
-                humidite_sol=round(max(0, min(100, humidite_percent)), 1),
-                humidite_air=meteo.humidite,
-                timestamp=now
-            )
-            self.db.add(nouvelle_mesure)
+                nom=espace.nom,
+                temperature_c=mesure.temperature if mesure else None,
+                humidite_percent=mesure.humidite_sol if mesure else None,
+                humidite_air_percent=mesure.humidite_air if mesure else None,
+                co2_ppm=mesure.co2 if mesure else None,
+                reserve_eau_mm=round(bilan.reserve_utile_fin_journee, 1) if bilan else None,
+                sante_percent=round((1.0 - bilan.indice_stress) * 100, 1) if bilan else None,
+                statut=bilan.statut_hydrique if bilan else STATUT_SANS_DONNEE,
+                timestamp=mesure.timestamp if mesure else None,
+                source_mesure=mesure.source if mesure else None,
+                **self._termes(bilan, espace),
+            ))
+        return lectures
 
-        self.db.commit()
-
-# --- Script de mise à jour ---
-def run_update():
-    from infrastructure.database import SessionLocal
-    db = SessionLocal()
-    try:
-        service = CapteurHybridService(db)
-        service.mise_a_jour_complete()
-        print("--- MISE A JOUR DES CAPTEURS REUSSIE ---")
-    except Exception as e:
-        print(f"--- ERREUR SIMULATION : {e} ---")
-    finally:
-        db.close()
-
-if __name__ == "__main__":
-    run_update()
+    def lecture_actuelle(self, espace: EspaceIdentifie) -> LectureCapteur:
+        return self.lectures_actuelles([espace])[0]
