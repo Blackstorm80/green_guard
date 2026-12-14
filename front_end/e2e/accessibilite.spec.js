@@ -105,12 +105,24 @@ for (const theme of ["clair", "sombre"]) {
       await auditer(page, `désabonnement en erreur (${theme})`);
     });
 
-    test("modale d'ajout d'espace", async ({ page }) => {
+    test("modales d'ajout et d'import d'espaces", async ({ page }) => {
       await inscrireEtConnecter(page);
       await page.goto("/espaces");
       await page.getByRole("button", { name: "Ajouter un espace" }).first().click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await auditer(page, `modale d'ajout (${theme})`);
+      await page.keyboard.press("Escape");
+
+      // Assistant d'import : choix du fichier, puis aperçu (badges, erreurs et avertissements en couleur)
+      await page.getByRole("button", { name: "Importer", exact: true }).click();
+      const dialogue = page.getByRole("dialog", { name: "Importer des espaces" });
+      await expect(dialogue).toBeVisible();
+      await auditer(page, `import, choix du fichier (${theme})`);
+      const csv = "nom;latitude;longitude;type_sol\nSquare A11y;45,76;4,83;tourbe\nSans position;;;\nSquare Net;45,75;4,84;Argileux\n";
+      await dialogue.getByLabel("Fichier CSV").setInputFiles({ name: "a11y.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await dialogue.getByRole("button", { name: "Analyser le fichier" }).click();
+      await expect(dialogue.getByRole("table", { name: "Lignes du fichier et leur contrôle" })).toBeVisible();
+      await auditer(page, `import, aperçu (${theme})`);
     });
 
     test("tableau de bord : actualisation en échec et notifications", async ({ page }) => {

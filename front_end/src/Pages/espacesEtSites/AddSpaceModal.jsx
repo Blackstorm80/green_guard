@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Crosshair, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Crosshair, Sparkles } from "lucide-react";
 import { api } from "../../services/api";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { Alert } from "../../components/ui/Card";
+import { Etapes } from "../../components/ui/Etapes";
 import { Champ, ChoixSensibilite, ChoixSourceEau, Choix } from "./champsEspace";
 import { aujourdhuiSaisie, nombreOuVide, TYPES_ESPACE, TYPES_SOL } from "../../lib/referentiels";
 import { completudeFiche, ETAPES_CREATION } from "../../lib/creationEspace";
@@ -13,31 +14,6 @@ const INITIAL = {
   surface_m2: "", type_sol: "", source_eau: "reseau", sensibilite: "aucune", date_plantation: "",
   ph_actuel: "", profondeur_racinaire: "", reserve_utile_max: "", coefficient_cultural: "",
 };
-
-/** Indicateur d'étapes : pastilles numérotées, l'étape courante annoncée (aria-current). */
-function Etapes({ courante }) {
-  return (
-    <ol className="flex items-center gap-3" aria-label="Étapes de la création">
-      {ETAPES_CREATION.map((etape, index) => {
-        const faite = index < courante;
-        const active = index === courante;
-        return (
-          <li key={etape} className="flex flex-1 items-center gap-3" aria-current={active ? "step" : undefined}>
-            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-              faite ? "bg-primary text-on-accent" : active ? "border-2 border-primary text-primary" : "border border-line-strong text-fg-muted"}`}>
-              {faite ? <Check size={16} aria-hidden /> : index + 1}
-            </span>
-            <span className={`text-sm font-semibold ${active ? "text-fg" : "text-fg-muted"}`}>
-              {etape}
-              {faite && <span className="sr-only"> (terminée)</span>}
-            </span>
-            {index < ETAPES_CREATION.length - 1 && <span aria-hidden className={`h-0.5 flex-1 rounded ${faite ? "bg-primary" : "bg-line"}`} />}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 /** Jauge de complétude : plus la fiche est remplie, plus les conseils d'arrosage sont précis. */
 function JaugeCompletude({ valeurs }) {
@@ -130,7 +106,7 @@ export default function AddSpaceModal({ onClose, onSuccess }) {
     <Modal titre="Nouvel espace vert" onClose={onClose} largeur="max-w-2xl">
       <form ref={formulaire} noValidate={etape === 1} className="space-y-6"
             onSubmit={(e) => { e.preventDefault(); if (etape === 0) continuer(); else creer(); }}>
-        <Etapes courante={etape} />
+        <Etapes etapes={ETAPES_CREATION} courante={etape} label="Étapes de la création" />
         <JaugeCompletude valeurs={valeurs} />
 
         {etape === 0 ? (

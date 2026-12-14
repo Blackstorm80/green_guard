@@ -14,6 +14,7 @@ from api.v1.endpoints import (
     espaces_verts,
     health,
     impact,
+    import_espaces,
     interventions,
     meteo,
     notifications,
@@ -85,6 +86,8 @@ API = "/api/v1"
 app.include_router(auth.router, prefix=f"{API}/auth", tags=["Auth"])
 app.include_router(user.router, prefix=f"{API}/users", tags=["Utilisateurs"])
 app.include_router(organisations.router, prefix=f"{API}/organisations", tags=["Organisations"])
+# Avant les routes /{espace_id} : /import et /import/modele.csv ne doivent jamais être lus comme un identifiant
+app.include_router(import_espaces.router, prefix=f"{API}/espaces-verts", tags=["Import du patrimoine"])
 app.include_router(espaces_verts.router, prefix=f"{API}/espaces-verts", tags=["Espaces verts"])
 app.include_router(plantations.router, prefix=f"{API}/espaces-verts", tags=["Plantations"])
 app.include_router(plantations.router_organisation, prefix=f"{API}/plantations", tags=["Plantations"])

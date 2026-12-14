@@ -41,6 +41,8 @@ services:
       FUSEAU_HORAIRE: ${FUSEAU_HORAIRE:-Europe/Paris} # jour du bilan hydrique et de la météo journalière
       VIGIEAU_URL: ${VIGIEAU_URL:-https://api.vigieau.gouv.fr/api/zones}  # mode sécheresse (niveau par espace)
       VIGIEAU_TIMEOUT_S: ${VIGIEAU_TIMEOUT_S:-10}
+      GEOCODAGE_URL: ${GEOCODAGE_URL:-https://data.geopf.fr/geocodage}  # import du patrimoine (adresses → position)
+      GEOCODAGE_TIMEOUT_S: ${GEOCODAGE_TIMEOUT_S:-30}
       # Point du matin par e-mail (worker) : sans SMTP_HOST, les e-mails sont seulement journalisés.
       # Développement : SMTP_HOST=mailpit, SMTP_PORT=1025, SMTP_SECURITE=aucune et `--profile dev`.
       SMTP_HOST: ${SMTP_HOST:-}

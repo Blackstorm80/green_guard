@@ -29,13 +29,17 @@ function messageErreur(detail, status) {
  * Session : cookie httpOnly posé par le serveur (illisible par JavaScript, donc à l'abri d'un vol par XSS).
  * X-Requested-With est exigé par l'API pour toute écriture authentifiée par cookie (protection CSRF).
  */
-async function request(path, { method = "GET", body, form, signalerExpiration = true, signal, fichier = false } = {}) {
+async function request(path, { method = "GET", body, form, multipart, signalerExpiration = true, signal, fichier = false } = {}) {
   const headers = { "X-Requested-With": "greenguard" };
 
   let payload;
   if (form) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     payload = new URLSearchParams(form);
+  } else if (multipart) {
+    // FormData (envoi de fichier) : aucun Content-Type imposé, le navigateur pose multipart/form-data et sa
+    // frontière (boundary), sans laquelle le serveur ne saurait pas découper le corps
+    payload = multipart;
   } else if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
@@ -122,6 +126,14 @@ export const api = {
   // Suppression définitive (admin, espace archivé) : confirmée par le nom exact de l'espace
   supprimerEspaceDefinitivement: (id, confirmation) =>
     request(`/espaces-verts/${id}${query({ definitif: true, confirmation })}`, { method: "DELETE" }),
+  // Import du patrimoine depuis un tableur CSV (gestionnaire, admin). mode=apercu : rien n'est écrit, rapport
+  // ligne par ligne ; mode=validation : création des lignes valides (le même fichier est renvoyé)
+  telechargerModeleImport: () => request("/espaces-verts/import/modele.csv", { fichier: true }),
+  importerEspaces: (fichierCsv, mode = "apercu") => {
+    const donnees = new FormData();
+    donnees.append("fichier", fichierCsv);
+    return request(`/espaces-verts/import${query({ mode })}`, { method: "POST", multipart: donnees });
+  },
   // Historique des bilans hydriques et de leurs termes (FAO-56), par date croissante ; jours ≤ 365
   getBilansEspace: (id, jours = 30, signal) => request(`/espaces-verts/${id}/bilans${query({ jours })}`, { signal }),
   // Prévision J..J+7 : réserve projetée, dates de bascule, décision (409 sans bilan récent, 502 sans météo)

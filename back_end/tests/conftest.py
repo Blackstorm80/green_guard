@@ -22,8 +22,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from api.v1.endpoints.auth import limiteur_connexion, limiteur_inscription  # noqa: E402
 from api.v1.endpoints.impact import limiteur_impact  # noqa: E402
+from api.v1.endpoints.import_espaces import get_geocodage_service, limiteur_import  # noqa: E402
 from api.v1.endpoints.meteo import get_meteo_service  # noqa: E402
 from api.v1.endpoints.secheresse import get_vigieau_service, limiteur_actualisation  # noqa: E402
+from domain.ports.geocodage import (  # noqa: E402
+    GeocodageIndisponibleError,
+    IGeocodageService,
+    ResultatGeocodage,
+)
 from domain.ports.meteo import (  # noqa: E402
     ConditionsMeteo,
     IMeteoService,
@@ -130,6 +136,33 @@ def vigieau(monkeypatch):
     return fausse
 
 
+class FauxGeocodage(IGeocodageService):
+    """Géocodage simulé : adresse trouvée à Lyon par défaut (score 0,95) ; réponse par « adresse|commune »,
+    panne simulable. Les demandes reçues sont conservées (un appel = une liste)."""
+
+    def __init__(self):
+        self.defaut = ResultatGeocodage(trouve=True, latitude=45.7576, longitude=4.8317, score=0.95,
+                                        libelle="Adresse test 69002 Lyon", type_resultat="housenumber",
+                                        commune="Lyon")
+        self.reponses: dict[str, ResultatGeocodage] = {}
+        self.disponible = True
+        self.appels: list[list] = []
+
+    def geocoder(self, demandes):
+        self.appels.append(list(demandes))
+        if not self.disponible:
+            raise GeocodageIndisponibleError("indisponible")
+        return {d.cle: self.reponses.get(f"{d.adresse or ''}|{d.commune or ''}", self.defaut) for d in demandes}
+
+
+@pytest.fixture(autouse=True)
+def geocodage():
+    """Aucun appel réseau au géocodage de l'IGN."""
+    faux = FauxGeocodage()
+    app.dependency_overrides[get_geocodage_service] = lambda: faux
+    return faux
+
+
 @pytest.fixture(autouse=True)
 def base_vierge():
     Base.metadata.drop_all(bind=engine)
@@ -138,6 +171,7 @@ def base_vierge():
     limiteur_inscription.reinitialiser()
     limiteur_actualisation.reinitialiser()
     limiteur_impact.reinitialiser()
+    limiteur_import.reinitialiser()
     yield
     app.dependency_overrides.clear()
 

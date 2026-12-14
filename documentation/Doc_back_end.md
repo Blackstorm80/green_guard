@@ -66,6 +66,7 @@ d'une même organisation partagent son patrimoine. Lecture : tout membre. Écrit
 | `/users` | connecté | connecté (soi-même) | `GET /me` (dont `organisation {id, nom}`, `role`, `permissions`, `est_superadmin`, `point_du_matin`), `PUT /me/preferences` (`point_du_matin` : point du matin par e-mail, tous les rôles ; `null` ou absent : inchangé), `GET /me/notifications?limit=10` (mêmes champs que `GET /notifications/`) |
 | `/organisations` | connecté | voir colonne Contenu | `GET /moi` ; `PUT /moi` (paramètres : gestionnaire ; nom : admin ; clés de la tournée validées, 422 sinon : `depot_lat` et `depot_lon` ensemble, de -90 à 90 et de -180 à 180, `capacite_citerne_l` de 0 exclu à 100 000 L, `seuil_canicule_c` de 25 à 45 °C (défaut 33), `et0_annuelle_defaut_mm` de 300 à 2 000 mm (défaut 750) ; les clés `secheresse`, `impact` et `zones` y sont ignorées et conservées) ; `GET /moi/zones` (tout membre : réglages des zones intelligentes, `personnalises`, zones actuelles) ; `PUT /moi/zones` (gestionnaire : réglages validés, 422 sinon ; zones recalculées aussitôt et renvoyées, § 4) ; `GET /moi/impact` (paramètres du rapport d'impact, tout membre) ; `PUT /moi/impact` (gestionnaire : prix du m³, référence d'arrosage, saison, § 4) ; `GET /moi/secheresse` (règles sécheresse effectives, lisibles par tout membre : écart assumé au cahier des charges « lecture admin », les techniciens doivent connaître la plage autorisée) ; `PUT /moi/secheresse` (admin : règles par niveau et dérogations, § 4) ; `GET /moi/membres` ; `PUT /moi/membres/{id}` (admin : rôle, désactivation) ; `POST /` (superadmin : organisation + premier admin) |
 | `/espaces-verts` | connecté | gestionnaire | CRUD ; `DELETE /{id}` **archive** l'espace (`archive_le` ; historique, bilans, arrosages et registre conservés ; il sort des listes et des calculs), `GET /archives` et `POST /{id}/restaurer` (gestionnaire), `DELETE /{id}?definitif=true&confirmation=<nom exact>` : suppression définitive réservée à l'admin, sur un espace archivé (403 / 409 / 422) ; champs (`reserve_utile_effective_mm` en lecture, `debit_arrosage_l_min` facultatif, `source_eau` `reseau`/`forage`/`recuperation`/`riviere` (défaut `reseau`), `date_plantation` facultative, `sensibilite` `aucune`/`ecole`/`creche`/`ehpad`/`hopital`/`autre` (défaut `aucune`, jamais vide)) ; `GET /{id}/bilans?jours=30` (historique des bilans et de leurs termes, 1 à 365 jours, par date croissante) ; `GET /{id}/prevision` (réserve projetée J..J+7, dates de bascule, décision, `temperature_max_c` par jour et `canicule` ; 409 sans bilan FAO-56 récent, 502 si la météo prévue est indisponible ; § 4) ; `POST /{id}/simulation-conversion` `{couvert_cible}` (gestionnaire) et `GET /{id}/simulation-conversion?couvert_cible=` (tout membre, élu compris) : simulateur de conversion, calcul seul (§ 4) |
+| `/espaces-verts/import` | connecté | gestionnaire | `GET /import/modele.csv` (modèle UTF-8 avec BOM, séparateur « ; », deux exemples) ; `POST /import?mode=apercu\|validation` (multipart, champ `fichier`) : rapport ligne par ligne (valeurs normalisées, origine de la position, score de géocodage, erreurs, avertissements), rien n'est écrit en aperçu ; `validation` crée les lignes valides en une transaction puis recalcule les zones une fois (`espace_id` de chaque ligne créée) ; 413 au-delà de 2 Mo, 422 pour un fichier refusé en entier, 429 au-delà de 20 analyses par organisation et par 10 minutes ; § 4 |
 | `/espaces-verts/{id}/plantations` | connecté | gestionnaire (création, suppression, tous champs) ; technicien (`statut` seul, 403 sinon) | CRUD des plantations de l'espace (`espece_libelle`, `nombre`, `date_plantation` non future, `fin_garantie` défaut + 1 an, `statut` `en_garantie`/`reprise`/`echec`/`remplacee`, `notes`) ; `garantie_a_constater` en lecture (garantie échue, statut encore `en_garantie`) ; § 4 |
 | `/plantations` | connecté | — | `GET /?statut=` (plantations de l'organisation, avec `espace_nom`) ; `GET /taux-reprise` (par année de plantation et `ensemble`, pondéré par le nombre de végétaux, `methode`) |
 | `/tournees` | technicien | technicien | `GET /aujourdhui?capacite_citerne_l=` (tournée d'arrosage du jour : rotations, arrêts ordonnés, dose en litres, exclus, arrosages déjà faits, avertissements, `canicule` ; lecteur 403) ; `POST /aujourdhui/arrets/{espace_id}/fait` (`volume_eau_l` > 0, `realisee_le` et `description` facultatifs : crée l'intervention d'arrosage terminée, mêmes contrôles et mêmes effets qu'un `POST /interventions/`, 201) ; § 4 |
@@ -698,6 +699,38 @@ clés dédiées).
 - `domain/logic/clustering.py` ne fournit plus que la distance (haversine) et la couleur des jauges ; l'ancien K-Means
   n'est plus appelé et la table `clustering_configs` n'est plus lue (conservée, à retirer avec une migration).
 
+### Import du patrimoine (tableur CSV)
+`domain/logic/import_espaces.py` (lecture et contrôles, calculs purs), `application/use_cases/import_espaces.py`,
+`infrastructure/services/geocodage.py` (port `domain/ports/geocodage.py`), route `api/v1/endpoints/import_espaces.py`,
+déclarée avant celle des espaces (`/import` n'est pas un identifiant d'espace).
+- **Fichier** : CSV seulement (un classeur Excel est refusé avec la marche à suivre), UTF-8 avec ou sans BOM, ou
+  Windows-1252 (Excel français) ; séparateur détecté sur l'en-tête (« ; », « , » ou tabulation) ; 2 Mo, 2 000 lignes,
+  60 colonnes et 500 caractères par cellule au plus. En-têtes reconnus sans accents ni casse, avec synonymes
+  (« Ville » pour la commune, « Quartier » pour le secteur, « Superficie » pour la surface…) ; colonnes inconnues
+  ignorées et listées dans le rapport. Seule la colonne `nom` est obligatoire.
+- **Contrôles par ligne** : une **erreur** écarte la ligne (nom manquant, ou déjà porté par un espace actif de
+  l'organisation ou par une ligne précédente du fichier ; texte commençant comme une formule de tableur ; latitude
+  sans longitude ; coordonnées hors bornes ou en Lambert 93 ; latitude et longitude inversées ; position manquante ;
+  surface ou profondeur invalide ; source d'eau ou public sensible inconnu ; date de plantation illisible ou future).
+  Un **avertissement** laisse la ligne importable, à vérifier (type de sol ou d'espace non reconnu, code postal
+  inhabituel, année de plantation seule, géocodage peu sûr). Nombres au format français ou anglais (« 1 200,5 »,
+  « 1,200.5 », unités m² et cm tolérées) ; dates AAAA-MM-JJ ou JJ/MM/AAAA ; longitudes négatives (ouest de la France)
+  et coordonnées d'outre-mer acceptées.
+- **Position** : latitude et longitude du fichier (degrés décimaux WGS84) en priorité ; sinon l'adresse, le code
+  postal et la commune sont géocodés en **une seule requête par fichier** (`POST {GEOCODAGE_URL}/search/csv`,
+  Géoplateforme de l'IGN, Base Adresse Nationale, Licence ouverte 2.0, citée dans le rapport). Le score de
+  confiance (0 à 1) est conservé (`geocodage_score`) : sous 0,6, ou position au centre de la commune, avertissement ;
+  adresse introuvable : erreur. Géocodage injoignable : les lignes sans coordonnées passent en erreur, les autres
+  restent importables. Cache de 24 h par adresse (l'aperçu puis la validation n'interrogent l'IGN qu'une fois),
+  jamais pour une panne ; aucune redirection suivie.
+- **Aperçu puis validation** : le serveur ne conserve rien entre les deux ; le même fichier est renvoyé et réanalysé
+  (un espace créé entre-temps sous le même nom devient un doublon). La validation crée toutes les lignes valides
+  dans une transaction (tout ou rien), puis recalcule les zones une seule fois. `adresse` et `code_postal` restent
+  modifiables ; corriger la position à la main efface `geocodage_score`.
+- **Données transmises** : seules l'adresse, le code postal et la commune d'espaces publics partent vers l'IGN
+  (service public, sans clé ni compte), avec un numéro de ligne ; aucun nom de personne. Le nom du fichier envoyé
+  n'est ni utilisé ni journalisé.
+
 ## 5. Configuration (variables d'environnement)
 
 | Variable | Défaut | Rôle |
@@ -717,6 +750,8 @@ clés dédiées).
 | `HSTS` | `false` | À activer derrière HTTPS |
 | `VIGIEAU_URL` | `https://api.vigieau.gouv.fr/api/zones` | Mode sécheresse : point d'entrée VigiEau (https obligatoire) |
 | `VIGIEAU_TIMEOUT_S` | `10` | Délai d'attente d'un appel VigiEau (0 à 60 s) |
+| `GEOCODAGE_URL` | `https://data.geopf.fr/geocodage` | Import du patrimoine : géocodage de l'IGN (https obligatoire ; `/search/csv` ajouté) |
+| `GEOCODAGE_TIMEOUT_S` | `30` | Délai d'attente du géocodage par lot (0 à 120 s) |
 | `SMTP_HOST` | — | Serveur SMTP des e-mails ; vide : e-mails seulement journalisés |
 | `SMTP_PORT` / `SMTP_SECURITE` | `587` / `starttls` | `starttls` (587), `ssl` (465) ou `aucune` (relais local, Mailpit) |
 | `SMTP_UTILISATEUR` / `SMTP_MOT_DE_PASSE` | — | Authentification SMTP (facultative) |

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { 
-  Search, Plus, MapPin, LayoutGrid, List, Layers, Pencil, Archive, Sparkles
+  Search, Plus, MapPin, LayoutGrid, List, Layers, Pencil, Archive, Sparkles, FileUp
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../services/api";
@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/Button";
 import AddSpaceModal from "./AddSpaceModal";
 import EditSpaceModal from "./EditSpaceModal"; // 1. Importer le nouveau composant
 import EspacesArchives from "./EspacesArchives";
+import ImportModal from "./ImportModal";
 
 export default function EspacesSites() {
   useTitrePage("Espaces et zones");
@@ -28,6 +29,7 @@ export default function EspacesSites() {
   const [secheresse, setSecheresse] = useState({});
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false); // 2. State pour la modale d'édition
   const [selectedEspace, setSelectedEspace] = useState(null); // 2. State pour l'espace sélectionné
   const [search, setSearch] = useState("");
@@ -119,6 +121,14 @@ export default function EspacesSites() {
           )}
           <button
             type="button"
+            onClick={() => setImportOuvert(true)}
+            className="flex items-center gap-2 whitespace-nowrap bg-surface-raised hover:bg-surface-strong text-fg px-4 py-2 rounded-xl font-bold transition-all"
+          >
+            <FileUp size={18} aria-hidden />
+            <span>Importer</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setIsAddModalOpen(true)}
             className="hidden md:flex items-center gap-2 whitespace-nowrap bg-primary hover:bg-primary-hover text-on-accent px-5 py-2 rounded-xl font-bold transition-all shadow-lg"
           >
@@ -205,7 +215,14 @@ export default function EspacesSites() {
       {loading && <p role="status" className="text-fg-muted text-sm">Chargement des espaces…</p>}
       {!loading && espaces.length === 0 && (
         <p className="text-fg-muted text-sm">
-          {peutGerer ? "Aucun espace vert pour le moment : ajoutez votre premier site." : "Aucun espace vert pour le moment."}
+          {peutGerer ? (
+            <>
+              Aucun espace vert pour le moment : ajoutez votre premier site, ou{" "}
+              <button type="button" onClick={() => setImportOuvert(true)} className="font-semibold text-fg underline hover:text-success">
+                importez votre patrimoine depuis un tableur
+              </button>.
+            </>
+          ) : "Aucun espace vert pour le moment."}
         </p>
       )}
 
@@ -266,6 +283,10 @@ export default function EspacesSites() {
         />
       )}
       
+      {peutGerer && importOuvert && (
+        <ImportModal onClose={() => setImportOuvert(false)} onSuccess={chargerDonnees} />
+      )}
+
       {/* 4. Rendu conditionnel de la modale d'édition */}
       {peutGerer && isEditModalOpen && selectedEspace && (
         <EditSpaceModal

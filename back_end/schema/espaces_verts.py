@@ -15,6 +15,9 @@ class EspaceVertAgronomie(BaseModel):
     """Paramètres agronomiques communs à la création et à la mise à jour."""
     ville: str | None = Field(None, max_length=120)
     zone: str | None = Field(None, max_length=120)
+    # Adresse postale (facultative ; l'import du patrimoine la renseigne et s'en sert pour trouver la position)
+    adresse: str | None = Field(None, max_length=200)
+    code_postal: str | None = Field(None, max_length=10)
     surface_m2: float | None = Field(None, ge=0)
     type_espace: str | None = Field(None, max_length=50)
     type_sol: str | None = Field(None, max_length=50)
@@ -97,3 +100,5 @@ class EspaceVertRead(EspaceVertAgronomie):
     date_derniere_plantation: date | None = None
     # Archivage : null = espace actif
     archive_le: datetime | None = None
+    # Confiance de la position trouvée par géocodage de l'adresse (0 à 1) ; null : position saisie
+    geocodage_score: float | None = None

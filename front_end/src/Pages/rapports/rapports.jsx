@@ -4,6 +4,7 @@ import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useHorloge, useRequete, useTitrePage } from "../../lib/hooks";
 import { enDate, estRecent, formaterDateFichier, formaterDateHeure } from "../../lib/temps";
+import { enregistrerFichier } from "../../lib/fichiers";
 import { LIBELLES_INTERVENTION, LIBELLES_STATUT_INTERVENTION, NIVEAUX_VIGIEAU, peut } from "../../lib/referentiels";
 import { Button } from "../../components/ui/Button";
 import { Field } from "../../components/ui/Field";
@@ -34,14 +35,6 @@ function exporterCsv(lignes, nomEspace) {
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
   lien.download = `greenguard-interventions-${formaterDateFichier()}.csv`;
-  lien.click();
-  URL.revokeObjectURL(lien.href);
-}
-
-function enregistrerFichier({ blob, nom }) {
-  const lien = document.createElement("a");
-  lien.href = URL.createObjectURL(blob);
-  lien.download = nom ?? "registre_secheresse.csv";
   lien.click();
   URL.revokeObjectURL(lien.href);
 }
@@ -108,7 +101,7 @@ export default function Rapports() {
     setErreurAction("");
     setExportRegistre(true);
     try {
-      enregistrerFichier(await api.telechargerRegistreSecheresse({ du: filtres.du, au: filtres.au }));
+      enregistrerFichier(await api.telechargerRegistreSecheresse({ du: filtres.du, au: filtres.au }), "registre_secheresse.csv");
     } catch (err) {
       setErreurAction(err.message);
     } finally {
